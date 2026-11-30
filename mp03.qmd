@@ -1,5 +1,979 @@
 ---
-title: "Mini-Project Placeholder"
+title: "Mini-Project #03: Where My People At?"
+author: "Jonathan Chan"
+subtitle: "我嘅人喺邊度？ · Chinese Americans, from Toisan to Flushing"
+format:
+  html:
+    code-fold: true
+    code-summary: "Show All Code"
+    toc: true
+    include-in-header:
+      - text: |
+          <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@500;700&family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+          <style>
+            /* Latin font first so English punctuation renders normally; Chinese falls back to TC */
+            h1, h2, h3, h4, .subtitle, #toc-title { font-family: 'Noto Serif', 'Noto Serif TC', serif; color: #A3201B; }
+            h2 { border-bottom: 2px solid #D4A017; padding-bottom: .2em; }
+            body { background-color: #FFFCF6; }
+            /* Top bar: lacquer red instead of theme blue */
+            .navbar { background-color: #7A1712 !important; }
+            .navbar-brand, .navbar .nav-link { color: #FFF6E5 !important; }
+            /* Links + table of contents: red/gold instead of theme green */
+            a, a:visited { color: #A3201B; }
+            a:hover { color: #D4A017; }
+            #TOC .nav-link.active,
+            .sidebar nav[role="doc-toc"] ul > li > a.active {
+              color: #A3201B !important; border-left-color: #D4A017 !important; font-weight: 600;
+            }
+            .sidebar nav[role="doc-toc"] ul > li > a { color: #5A4A42; }
+            /* Callouts and "Show All Code" toggles */
+            .callout-note { border-left-color: #D4A017 !important; }
+            details > summary { color: #7A1712; }
+            /* Tables: gold rule under headers */
+            .gt_col_headings { border-bottom: 2px solid #D4A017 !important; }
+          </style>
+execute:
+  warning: false
+  message: false
 ---
 
-This is a placeholder for STA9750 Mini-Project 3. Check back soon for more!
+
+```{r}
+#| label: setup
+#| code-summary: "Setup and config"
+
+library(tidyverse)
+library(tidycensus)
+library(sf)
+library(httr2)
+library(gt)
+library(scales)
+library(ggiraph) # extra credit #01: interactive graphics
+library(patchwork) # extra credit #01: linked panels
+
+# ---- CONFIG: change these to pick your group --------------------------------
+YEAR <- 2024 # latest ACS release ("interpret as 2024" per instructions)
+SURVEY <- "acs5" # ACS-5 covers every metro and tract
+GROUP_TABLE <- "B02018" # B02018 = Asian, B04006 = European/Caribbean/African, B03001 = Latino
+GROUP_REGEX <- "Chinese" # matches "Chinese, except Taiwanese" in B02018
+GROUP_NAME <- "Chinese Americans" # how the group is named in your write-up
+MIN_METRO_POP <- 1e6 # only compare metros with 1M+ people (avoids tiny-town noise)
+NYC_CBSA <- "35620" # New York-Newark-Jersey City metro
+
+# 2020 NTA shapefile (262 neighborhoods), NYC Open Data export of the DCP file
+NTA_URL <- "https://data.cityofnewyork.us/api/geospatial/9nt8-h7nd?method=export&format=Shapefile"
+
+DATA_DIR <- file.path("data", "mp03")
+dir.create(DATA_DIR, recursive = TRUE, showWarnings = FALSE)
+
+NYC_COUNTIES <- c("New York", "Kings", "Queens", "Bronx", "Richmond")
+SQFT_PER_SQMI <- 27878400
+# ---- Visual style: lacquer red + gold ----------------------------------------
+CN_RED <- "#A3201B"
+CN_GOLD <- "#D4A017"
+CN_CREAM <- "#FFF6E5"
+
+# Drop-in replacement for the viridis fills (ignores viridis-only arguments)
+scale_fill_cn <- function(..., option = NULL, direction = NULL) {
+  scale_fill_gradient(low = CN_CREAM, high = CN_RED, ...)
+}
+
+set_girafe_defaults(
+  opts_hover = opts_hover(css = paste0("fill:", CN_GOLD, ";stroke:black;stroke-width:1px;")),
+  opts_hover_inv = opts_hover_inv(css = "opacity:0.4;"),
+  opts_tooltip = opts_tooltip(css = paste0(
+    "background:", CN_CREAM, ";color:#2B1B17;border:1px solid ", CN_RED,
+    ";border-radius:4px;padding:6px 10px;font-size:13px;"
+  ))
+)
+```
+
+```{r}
+#| label: helpers
+#| code-summary: "Caching helpers"
+
+# Run fetch_fn() only if the cached CSV doesn't exist yet; otherwise read it.
+cache_csv <- function(filename, fetch_fn, col_types = NULL) {
+  path <- file.path(DATA_DIR, filename)
+  if (!file.exists(path)) {
+    write_csv(fetch_fn(), path)
+  }
+  read_csv(path, col_types = col_types, show_col_types = FALSE)
+}
+
+# Same idea for spatial data, saved as a shapefile.
+cache_shp <- function(filename, fetch_fn) {
+  path <- file.path(DATA_DIR, filename)
+  if (!file.exists(path)) {
+    write_sf(fetch_fn(), path)
+  }
+  read_sf(path)
+}
+
+fmt_num <- function(x) comma(x, accuracy = 1)
+fmt_pct <- function(x) percent(x, accuracy = 0.1)
+```
+
+## Introduction
+
+There is a lot of census data, one of the most popular ones is the American Community Survey data. I wanted to explore patterns of the population density of Chinese Americans...because I am Chinese American! I have lived/been in several Chinese enclaves, from Flushing, Bensonhurst, Bayside, Sunset Park, Chinatown, and more. But I have also lived in places such as Long Island and that of Stony Brook University. That motivated my curiosity to find out more about the other Chinese American communities.
+
+I wanted to explore how Chinese Americans are distributed across the USA and discover which metropolitan areas and NYC neighborhoods have the largest communities.
+
+Low and behold, I was led back to New York City. The NYC metro accounts for 16% of the Chinese American population in my dataset, but surprisingly, Honolulu has a higher local concentration at 17.34%.
+
+I think its important to understand where communities live so we can help identify needs for language access, culturally relevant services, and community resources. It also shows that Chinese American communities extend beyond traditional Chinatowns.
+
+P.S. I excluded the Taiwanese, not to be mean, but to respect their distinction from the Chinese
+
+## Data Acquisition
+
+### Task 0: Census API key
+
+
+
+### Finding the group's census variable
+
+```{r}
+#| label: find-variable
+
+# Look up the variable code from the census label instead of hard-coding it,
+# so switching groups only means editing GROUP_REGEX.
+acs_vars <- cache_csv(
+  paste0("acs_vars_", YEAR, ".csv"),
+  function() load_variables(YEAR, SURVEY, cache = FALSE)
+)
+
+group_matches <- acs_vars |>
+  filter(
+    str_starts(name, paste0(GROUP_TABLE, "_")),
+    str_detect(label, GROUP_REGEX)
+  )
+
+if (nrow(group_matches) != 1) {
+  print(group_matches)
+  stop("GROUP_REGEX must match exactly one variable. Tighten it (e.g. add '$').")
+}
+
+GROUP_VAR <- group_matches$name
+group_matches |>
+  select(name, label) |>
+  gt() |>
+  tab_header(title = "Census variable used for this group")
+```
+
+### Task 1: Metro-area (CBSA) populations
+
+```{r}
+#| label: task1-cbsa
+
+cbsa <- cache_shp(
+  paste0("cbsa_", GROUP_REGEX, "_", YEAR, ".shp"),
+  function() {
+    get_acs(
+      geography = "cbsa",
+      variables = c(total = "B01003_001", group = GROUP_VAR),
+      year = YEAR, survey = SURVEY,
+      output = "wide", geometry = TRUE # geometry used for the US map later
+    )
+  }
+) |>
+  mutate(share = groupE / totalE)
+
+cbsa_tbl <- st_drop_geometry(cbsa)
+```
+
+### Task 2: NYC census tract populations
+
+```{r}
+#| label: task2-tracts
+
+tracts <- cache_shp(
+  paste0("tracts_", GROUP_REGEX, "_", YEAR, ".shp"),
+  function() {
+    get_acs(
+      geography = "tract", state = "NY", county = NYC_COUNTIES,
+      variables = c(total = "B01003_001", group = GROUP_VAR),
+      year = YEAR, survey = SURVEY,
+      output = "wide", geometry = TRUE
+    )
+  }
+) |>
+  st_transform(2263) |> # NY State Plane, units = feet
+  mutate(
+    area_sqft = as.numeric(st_area(geometry)),
+    share = if_else(totalE > 0, groupE / totalE, NA_real_)
+  )
+```
+
+### Task 3: NYC Neighborhood Tabulation Areas
+
+```{r}
+#| label: task3-nta
+
+load_nyc_nta <- function(url = NTA_URL) {
+  dir.create(DATA_DIR, recursive = TRUE, showWarnings = FALSE)
+  zip_path <- file.path(DATA_DIR, "nynta2020.zip")
+  unzip_dir <- file.path(DATA_DIR, "nynta2020")
+
+  if (!file.exists(zip_path)) {
+    download.file(url, zip_path, mode = "wb")
+  }
+  if (!dir.exists(unzip_dir)) {
+    unzip(zip_path, exdir = unzip_dir)
+  }
+
+  shp_file <- list.files(unzip_dir,
+    pattern = "\\.shp$",
+    recursive = TRUE, full.names = TRUE
+  )[1]
+
+  read_sf(shp_file) |>
+    rename_with(tolower) |> # column case differs between DCP and Open Data copies
+    select(
+      NTA2020 = nta2020, NTAName = ntaname,
+      BoroName = boroname, NTAType = ntatype # NTAType != 0 = parks, airports, etc.
+    ) |>
+    st_transform(2263)
+}
+
+nta <- load_nyc_nta()
+```
+
+### Task 4: Aggregate tracts up to NTAs
+
+```{r}
+#| label: task4-join
+
+# Tracts on the left, so st_intersects + largest = TRUE gives each tract the
+# single NTA it overlaps most. (st_contains would ask "does the tract contain
+# the NTA?", which is backwards for this order.)
+tract_nta <- tracts |>
+  st_join(nta, join = st_intersects, largest = TRUE)
+
+tract_lookup <- tract_nta |>
+  st_drop_geometry() |>
+  select(GEOID, NAME, NTA2020, NTAName, BoroName)
+
+nta_pop <- tract_nta |>
+  st_drop_geometry() |>
+  group_by(NTA2020) |>
+  summarize(total = sum(totalE), group = sum(groupE), .groups = "drop")
+
+nta_sf <- nta |>
+  left_join(nta_pop, by = "NTA2020") |>
+  mutate(
+    area_sqft = as.numeric(st_area(geometry)),
+    share = if_else(total > 0, group / total, NA_real_)
+  )
+```
+
+### Task 5: PLUTO building data
+
+```{r}
+#| label: task5-pluto
+
+fetch_pluto <- function(page_size = 50000) {
+  path <- file.path(DATA_DIR, "pluto.csv")
+  if (file.exists(path)) {
+    return(read_csv(path,
+      col_types = cols(bct2020 = col_character(), .default = col_guess())
+    ))
+  }
+
+  wanted <- c(
+    "bbl", "borough", "bct2020", "officearea", "unitsres",
+    "resarea", "comarea", "bldgarea", "numfloors"
+  )
+  pages <- list()
+  offset <- 0
+
+  repeat {
+    resp <- request("https://data.cityofnewyork.us/resource/64uk-42ks.csv") |>
+      req_url_query(
+        `$select` = paste(wanted, collapse = ","),
+        `$order` = "bbl", # stable order so pages don't overlap
+        `$limit` = page_size,
+        `$offset` = offset
+      ) |>
+      req_retry(max_tries = 3) |>
+      req_perform()
+
+    page <- read_csv(I(resp_body_string(resp)),
+      col_types = cols(.default = col_character())
+    )
+    if (nrow(page) == 0) break
+
+    pages[[length(pages) + 1]] <- page
+    message("PLUTO rows downloaded: ", offset + nrow(page))
+    if (nrow(page) < page_size) break
+    offset <- offset + page_size
+  }
+
+  pluto <- bind_rows(pages) |>
+    distinct(bbl, .keep_all = TRUE) |>
+    mutate(across(c(officearea:numfloors), as.numeric))
+
+  write_csv(pluto, path)
+  pluto
+}
+
+# PLUTO's bct2020 = borough digit + 6-digit tract. Census GEOID = 36 + county + tract.
+boro_fips <- c("1" = "061", "2" = "005", "3" = "047", "4" = "081", "5" = "085")
+
+pluto <- fetch_pluto() |>
+  mutate(
+    bct2020 = str_remove(bct2020, "\\.0+$"),
+    GEOID = paste0("36", unname(boro_fips[str_sub(bct2020, 1, 1)]), str_sub(bct2020, 2, 7)),
+    across(c(officearea, unitsres, resarea, comarea, bldgarea), \(x) replace_na(x, 0))
+  ) |>
+  filter(!is.na(bct2020))
+
+# One row per tract: building totals + population
+tract_bldg <- pluto |>
+  group_by(GEOID) |>
+  summarize(
+    office = sum(officearea), units = sum(unitsres),
+    resarea = sum(resarea), comarea = sum(comarea), bldgarea = sum(bldgarea),
+    .groups = "drop"
+  ) |>
+  inner_join(st_drop_geometry(tract_nta), by = "GEOID")
+```
+
+## Exploratory Data Analysis (Task 6)
+
+Before we check out where the Chinese American communities are concentrated, I understand NYC's population and neighborhoods better and how they're distributed. Using data from the 2024 American Community Survey and NYC's PLUTO building dataset, I looked at the data regarding residential density, commercial space, and population patterns across different neighborhoods. 
+
+I also looked beyond NYC to see how Chinese American populations compare across major metropolitan areas in the United States. These findings help provide context for understanding where people live, how neighborhoods differ, and why certain communities have become major population centers.
+
+### Q1. Tract with the most office space
+
+```{r}
+#| label: q1
+q1 <- tract_bldg |> slice_max(office, n = 5)
+
+q1 |>
+  select(NAME, NTAName, office) |>
+  gt() |>
+  fmt_number(office, decimals = 0) |>
+  cols_label(NAME = "Census tract", NTAName = "Neighborhood", office = "Office sq ft") |>
+  tab_header(title = "Top 5 NYC tracts by office floor area")
+```
+
+The top tract is in **`r q1$NTAName[1]`** with `r fmt_num(q1$office[1])` sq ft of office space. Seems this supports the idea that the Fidi is a major commerical district.
+
+### Q2. NTA with the most residential units
+
+```{r}
+#| label: q2
+q2 <- tract_bldg |>
+  group_by(NTAName, BoroName) |>
+  summarize(units = sum(units), .groups = "drop") |>
+  slice_max(units, n = 5)
+
+q2 |>
+  gt() |>
+  fmt_number(units, decimals = 0) |>
+  cols_label(NTAName = "Neighborhood", BoroName = "Borough", units = "Residential units") |>
+  tab_header(title = "Top 5 NTAs by residential units")
+```
+
+Upper East Side-Lenox Hill Roosevelt Island has the most residential units in NYC, 60,305. Looks like areas that have dense residential development dominate the rankings, rather than the office heavy neighborhoods from Q1
+
+### Q3. Most crowded tract (people per residential space)
+
+```{r}
+#| label: q3
+# ACS total population includes "group quarters" (jails, dorms, nursing homes,
+# shelters), which have no residential units in PLUTO. Use the population
+# living in housing units (B25008_001) so crowding isn't inflated by them.
+tract_hh_pop <- cache_csv(
+  paste0("tracts_hhpop_", YEAR, ".csv"),
+  function() {
+    get_acs(
+      geography = "tract", state = "NY", county = NYC_COUNTIES,
+      variables = c(hh_pop = "B25008_001"),
+      year = YEAR, survey = SURVEY, output = "wide"
+    ) |>
+      select(GEOID, hh_popE)
+  },
+  col_types = cols(GEOID = col_character())
+)
+
+tract_bldg <- tract_bldg |>
+  left_join(tract_hh_pop, by = "GEOID") |>
+  mutate(gq_pop = totalE - hh_popE)
+
+# Data-quality check: tracts where most residents live in group quarters
+tract_bldg |>
+  slice_max(gq_pop, n = 5) |>
+  select(NAME, NTAName, totalE, hh_popE, gq_pop, units) |>
+  gt() |>
+  fmt_number(c(totalE, hh_popE, gq_pop, units), decimals = 0) |>
+  cols_label(
+    NAME = "Tract", NTAName = "Neighborhood", totalE = "Total pop.",
+    hh_popE = "In housing units", gq_pop = "Group quarters", units = "PLUTO units"
+  ) |>
+  tab_header(title = "Tracts with the largest group-quarters populations")
+
+# Filters drop near-empty tracts where a tiny denominator creates silly outliers.
+q3 <- tract_bldg |>
+  filter(hh_popE >= 500, resarea > 0, units > 0) |>
+  mutate(
+    people_per_1000_sqft = hh_popE / resarea * 1000,
+    people_per_unit = hh_popE / units,
+    rank_sqft = min_rank(desc(people_per_1000_sqft)),
+    rank_unit = min_rank(desc(people_per_unit))
+  )
+
+q3 |>
+  filter(rank_sqft <= 5 | rank_unit <= 5) |>
+  arrange(rank_sqft) |>
+  select(NAME, NTAName, people_per_1000_sqft, rank_sqft, people_per_unit, rank_unit) |>
+  gt() |>
+  fmt_number(c(people_per_1000_sqft, people_per_unit), decimals = 2) |>
+  cols_label(
+    NAME = "Tract", NTAName = "Neighborhood",
+    people_per_1000_sqft = "People / 1,000 res. sq ft", rank_sqft = "Rank",
+    people_per_unit = "People / unit", rank_unit = "Rank"
+  ) |>
+  tab_header(title = "Most crowded tracts, two ways")
+```
+
+
+```{r}
+#| label: q3-nta
+# NTAs are large enough to contain whole superblock lots, so the tract/lot
+# mismatch mostly cancels out at this level.
+tract_bldg |>
+  filter(!is.na(NTAName)) |>
+  group_by(NTAName, BoroName) |>
+  summarize(
+    hh_pop = sum(hh_popE, na.rm = TRUE),
+    units = sum(units), resarea = sum(resarea),
+    .groups = "drop"
+  ) |>
+  filter(hh_pop >= 2000, units > 0) |>
+  mutate(
+    people_per_1000_sqft = hh_pop / resarea * 1000,
+    people_per_unit = hh_pop / units
+  ) |>
+  slice_max(people_per_unit, n = 10) |>
+  gt() |>
+  fmt_number(c(hh_pop, units), decimals = 0) |>
+  fmt_number(c(people_per_1000_sqft, people_per_unit), decimals = 2) |>
+  cols_label(
+    NTAName = "Neighborhood", BoroName = "Borough", hh_pop = "Household pop.",
+    units = "Units", resarea = "Res. sq ft",
+    people_per_1000_sqft = "People / 1,000 sq ft", people_per_unit = "People / unit"
+  ) |>
+  cols_hide(resarea) |>
+  tab_header(title = "Most crowded neighborhoods (NTA level)")
+```
+
+The results show that crowding depends on how we measure it. South Williamsburg has the most people per home (4.00), while North Corona has the most people relative to living space. Several neighborhoods in southeast Queens also ranked high, possibly due to larger families or unregistered apartments. 
+
+My initial results were unusual because they included people living in college dorms, prisons like Rikers Island, and other group housing (saw data that had 4.22 sqft for each person). After accounting for these populations and comparing larger neighborhoods, the results became more realistic.
+
+### Q4. Metros (outside NYC) with the largest share of the group
+
+```{r}
+#| label: q4
+q4 <- cbsa_tbl |>
+  filter(totalE >= MIN_METRO_POP, GEOID != NYC_CBSA) |>
+  slice_max(share, n = 5)
+
+q4 |>
+  select(NAME, groupE, totalE, share) |>
+  gt() |>
+  fmt_number(c(groupE, totalE), decimals = 0) |>
+  fmt_percent(share, decimals = 2) |>
+  cols_label(NAME = "Metro area", groupE = GROUP_NAME, totalE = "Total pop.", share = "Share") |>
+  tab_header(title = paste("Top 5 large metros by share of", GROUP_NAME))
+```
+
+(To my surprise but honestly checks out) Honolulu has 17.34% Chinese-ancestry residents, followed by San Jose at 12.72% and San Francisco at 12.55%.
+
+It seems that the largest Chinese American communities aren't necessarily in the places with the highest local Chinese population percentages. 
+
+### Q5. Ancestry mix in the top metro from Q4
+
+```{r}
+#| label: q5
+q5_geoid <- q4$GEOID[1]
+
+q5 <- cache_csv(
+  paste0("ancestry_", GROUP_TABLE, "_", q5_geoid, "_", YEAR, ".csv"),
+  function() {
+    get_acs(geography = "cbsa", table = GROUP_TABLE, year = YEAR, survey = SURVEY) |>
+      filter(GEOID == q5_geoid)
+  }
+) |>
+  left_join(acs_vars |> select(name, label), by = c("variable" = "name")) |>
+  mutate(group = str_remove(label, ".*!!")) |>
+  filter(!str_ends(group, ":"), estimate > 0) |> # labels ending in ":" are totals/subtotals
+  slice_max(estimate, n = 12)
+
+ggplot(q5, aes(x = estimate, y = fct_reorder(group, estimate))) +
+  geom_col(fill = CN_GOLD) +
+  scale_x_continuous(labels = comma) +
+  labs(
+    title = paste("Top ancestries in", q4$NAME[1]),
+    subtitle = paste("ACS", SURVEY, YEAR, "table", GROUP_TABLE),
+    x = "Estimated people", y = NULL
+  ) +
+  theme_minimal()
+```
+
+Filipino ancestry is the largest category, followed by Japanese, then Chinese along with Korean and Vietnamese populations being smaller
+
+Even though Honolulu has a strong Chinese American population, the city stil has a broad Asian demographic composition.
+
+### Q6. Where do all of the group's US residents live?
+
+```{r}
+#| label: q6
+us_group <- cache_csv(
+  paste0("us_", GROUP_REGEX, "_", YEAR, ".csv"),
+  function() get_acs(geography = "us", variables = c(group = GROUP_VAR), year = YEAR, survey = SURVEY)
+)
+us_total <- us_group$estimate[1]
+
+q6 <- cbsa_tbl |>
+  mutate(share_of_us_group = groupE / us_total) |>
+  slice_max(groupE, n = 8)
+
+nyc_group <- cbsa_tbl |>
+  filter(GEOID == NYC_CBSA) |>
+  pull(groupE)
+nyc_share <- nyc_group / us_total
+
+ggplot(q6, aes(
+  x = share_of_us_group, y = fct_reorder(NAME, share_of_us_group),
+  fill = GEOID == NYC_CBSA
+)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_manual(values = c("grey75", CN_RED)) +
+  scale_x_continuous(labels = percent) +
+  labs(
+    title = paste("Share of all US", GROUP_NAME, "by metro"),
+    x = "Share of national total", y = NULL
+  ) +
+  theme_minimal()
+```
+
+The NYC metro is home to `r fmt_pct(nyc_share)` of all `r fmt_num(us_total)` `r GROUP_NAME` in the US. Roughly 1 in 6 CA's (Chinese Americans) live in the NYC metro
+
+### Q7. Is population vs. housing linear?
+
+```{r}
+#| label: q7
+q7 <- tract_bldg |> filter(totalE > 0, units > 0)
+
+ggplot(q7, aes(x = units, y = totalE)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm", se = FALSE, color = CN_RED) +
+  geom_smooth(method = "loess", se = FALSE, color = CN_GOLD) +
+  scale_x_log10(labels = comma) +
+  scale_y_log10(labels = comma) +
+  labs(
+    title = "Population vs. residential units, NYC tracts (log scales)",
+    subtitle = "Red = straight-line fit, blue = flexible fit",
+    x = "Residential units", y = "Population"
+  ) +
+  theme_minimal()
+```
+
+Correlation (log scale): `r round(cor(log(q7$units), log(q7$totalE)), 2)`.
+
+The tracts with more residential units generally have more residents, but the relationship changes across different housing sizes. Basically the relationship isn't perfectly linear
+
+### Q8. NTAs with the tallest buildings
+
+```{r}
+#| label: q8
+q8 <- pluto |>
+  filter(numfloors > 0) |>
+  inner_join(tract_lookup, by = "GEOID") |>
+  group_by(NTAName, BoroName) |>
+  summarize(
+    max_floors = max(numfloors),
+    p90_floors = quantile(numfloors, 0.9), # "typical tall" building, less outlier-driven
+    .groups = "drop"
+  ) |>
+  slice_max(p90_floors, n = 10)
+
+q8 |>
+  gt() |>
+  fmt_number(c(max_floors, p90_floors), decimals = 0) |>
+  cols_label(
+    NTAName = "Neighborhood", BoroName = "Borough",
+    max_floors = "Tallest (floors)", p90_floors = "90th pct floors"
+  ) |>
+  tab_header(title = "Tallest neighborhoods (ranked by 90th percentile height)")
+```
+
+The UN ranks first for building height using the 90th percentile with 39 floors. However the FiDi has a much taller individual building at a whopping 104 floors.
+Having the tallest individual skyscraper is not the same as having the tallest upper range of buildings throughout a neighborhood
+
+### Q9. Population density across NYC
+
+```{r}
+#| label: q9
+tracts |>
+  mutate(density = if_else(totalE > 0, totalE / (area_sqft / SQFT_PER_SQMI), NA_real_)) |>
+  ggplot() +
+  geom_sf(aes(fill = density), color = NA) +
+  scale_fill_cn(trans = "log10", labels = comma, na.value = "grey90") +
+  labs(title = "Population density, NYC census tracts", fill = "People / sq mi") +
+  theme_void()
+```
+
+NYC is (obviously) not uniformly dense. Even within one city, the distribution of residents varies greatly from tract to tract. (Wonder if there's any pushes to make it more uniform)
+
+### Q10. New Yorkers living in "primarily commercial" areas
+
+```{r}
+#| label: q10
+COMMERCIAL_CUTOFF <- 0.5 # tract counts as commercial if >50% of floor area is commercial
+
+q10 <- tract_bldg |>
+  filter(bldgarea > 0) |>
+  mutate(commercial_share = comarea / bldgarea, is_commercial = commercial_share > COMMERCIAL_CUTOFF)
+
+q10_pop <- sum(q10$totalE[q10$is_commercial])
+q10_tracts <- sum(q10$is_commercial)
+```
+
+Using a `r percent(COMMERCIAL_CUTOFF)` cutoff, `r fmt_num(q10_pop)` New Yorkers live in `r q10_tracts` primarily commercial tracts.
+
+I defined a primarily commerical area as a census tract where more than half of the building floor space is used commercially. Using this cutoff, I found 284 tracts containing 537,981 NYers. I chose 50% because it means commercial space makes up the majority of a tract's building area. I think a surprising thing was that many people live in these type of areas, showing that residential and business spaces overlap often in NYC.
+
+## Atlas Entry (Task 7): Mapping Chinese America: From Manhattan's Chinatown to Communities Across the Country
+
+
+
+As a Chinese American who has lived in several Chinese enclaves throughout my life (ie. Chinatown, Flushing, Bensonhurst), I was curious to see where Chinese American communities are concentrated across the USA. I expected to find major populations in places like California (Bay Area!) and New York, but I was surprised by how much of my research eventually brought me back to NYC. Looking at the Census data gave me a new perspective on neighborhoods I've lived in, visited, and grown up around.
+
+For this analysis, I used the 2024 American Community Survey's classification of "Chinese, except Taiwanese," respecting the separate Census category for Taiwanese Americans. Unfortunately for me, the Census does not distinguish between Cantonese, Toisanese, Mandarin, and other Chinese languages in the language data. This matters because these communities have different migration histories and cultural identities that broader Census categories cant fully capture.
+
+### From Toisan to Manhattan's Chinatown
+
+New York City's Chinese American history stretches back to the 19th century, when immigrants, many from Taishan (Toisan) and other parts of Guangdong, established communities around Mott, Pell, and Doyers Streets in Lower Manhattan.
+
+The Chinese Exclusion Act of 1882 severely restricted immigration and prevented many Chinese families from settling in the United States. Although the restrictions were repealed in 1943, immigration remained limited until the Immigration and Nationality Act of 1965 removed the national-origins quota system. Interestingly, President Lyndon B. Johnson signed this legislation on Liberty Island, within sight of the city that would become home to so many new immigrants.
+
+Later immigration brought people from Hong Kong, Fujian, Taiwan, and other regions, contributing to the development of Chinese communities beyond Manhattan.
+
+### Where Chinese Americans Live in NYC
+
+According to my analysis, approximately 625,787 Chinese Americans live across NYC's five boroughs, making up 7.4% of the city's population.
+
+Contrary to popular belief, Chinatown is not the most Chinese populated town in NYC! Flushing-Willets Point in Queens led with 36,702 Chinese residents, representing approximately 60% of its neighborhood population. Bensonhurst in Brooklyn followed with 32,425 residents, while Chinatown-Two Bridges had 21,367. 
+
+Reasons on why Chinatown moved down in Chinese population was perhaps because of the ultra skyrocketing rents, gentrification's, space constraints, and shifting immigration patterns. This is why more affordable and spacious neighborhoods like Flushing and Sunset Park/Bensonhurst may have a stronger CA presence
+
+Sunset Park's Chinese community grew substantially through later immigration, including arrivals from Fuzhou.
+
+These results show how NYC's Chinese communities have expanded beyond their original Manhattan neighborhood. Today, Queens and Brooklyn are major centers of Chinese American life in their own right.
+
+```{r}
+#| label: atlas-map-nyc
+ggplot(nta_sf) +
+  geom_sf(aes(fill = share), color = "white", linewidth = 0.1) +
+  scale_fill_cn(labels = percent, na.value = "grey90", option = "magma", direction = -1) +
+  labs(title = paste(GROUP_NAME, "as a share of each NYC neighborhood"), fill = "Share") +
+  theme_void()
+```
+
+### Beyond NYC: Long Island and the Rest of America
+
+Having also lived on Long Island, I wanted to see how Chinese communities extend into the suburbs. Nassau and Suffolk counties have approximately 74,501 Chinese residents, representing 2.6% of Long Island's population. I lived in a town on the south shore of Nassau County where it was predominantly white, so I was curious on Where My People At? (title drop cue boom)
+
+Jericho and Syosset stood out with 3,844 and 3,554 Chinese residents, respectively. Chinese Americans make up 27.9% of Jericho and 19.3% of Syosset, showing how some suburban communities have much higher concentrations than Long Island overall.
+
+Nationally, my analysis found approximately 5.51 million Chinese Americans, with 881,137 living in the New York metropolitan area. That means roughly one in six Chinese Americans in the country lives in the NYC metro.
+
+However, New York does not have the highest local concentration. Among metropolitan areas with at least one million residents outside NYC, Urban Honolulu leads at 17.34%, followed by San Jose at 12.72% and San Francisco at 12.55%.
+
+```{r}
+#| label: atlas-map-us
+cbsa |>
+  filter(totalE >= 250000) |>
+  tigris::shift_geometry() |> # moves Alaska/Hawaii/PR under the lower 48
+  ggplot() +
+  geom_sf(aes(fill = share), color = NA) +
+  scale_fill_cn(labels = percent, option = "magma", direction = -1) +
+  labs(title = paste(GROUP_NAME, "share by US metro (250k+ people)"), fill = "Share") +
+  theme_void()
+```
+
+### Language, Identity, and Community
+
+I also compared Chinese ancestry with the number of people who speak Chinese at home. Citywide, the number of Chinese speakers aged five and older was equivalent to 78.9% of the Chinese-ancestry population.
+
+The ratio varied across neighborhoods. Sunset Park (Central) had a ratio of 93%, compared with 85% in Chinatown-Two Bridges and 78% in Forest Hills. These differences might reflect immigration histories, household languages, and generational changes, although the Census data alone cannot establish the reasons.
+
+## Bonus: Long Island (Nassau + Suffolk)
+
+```{r}
+#| label: li-data
+LI_COUNTIES <- c("Nassau", "Suffolk")
+
+li_tracts <- cache_shp(
+  paste0("li_tracts_", GROUP_REGEX, "_", YEAR, ".shp"),
+  function() {
+    get_acs(
+      geography = "tract", state = "NY", county = LI_COUNTIES,
+      variables = c(total = "B01003_001", group = GROUP_VAR),
+      year = YEAR, survey = SURVEY, output = "wide", geometry = TRUE
+    )
+  }
+) |>
+  st_transform(2263) |>
+  mutate(share = if_else(totalE > 0, groupE / totalE, NA_real_))
+
+# Census "places" = villages, hamlets (CDPs) and cities. Pull all of NY State,
+# then keep the ones whose interior point falls on Long Island.
+ny_places <- cache_shp(
+  paste0("ny_places_", GROUP_REGEX, "_", YEAR, ".shp"),
+  function() {
+    get_acs(
+      geography = "place", state = "NY",
+      variables = c(total = "B01003_001", group = GROUP_VAR),
+      year = YEAR, survey = SURVEY, output = "wide", geometry = TRUE
+    )
+  }
+) |>
+  st_transform(2263)
+
+li_outline <- st_union(li_tracts)
+on_li <- lengths(st_within(st_point_on_surface(st_geometry(ny_places)), li_outline)) > 0
+
+li_places <- ny_places[on_li, ] |>
+  mutate(
+    place = str_remove(NAME, " (CDP|village|city),.*$"),
+    share = if_else(totalE > 0, groupE / totalE, NA_real_)
+  )
+
+li_group <- sum(li_tracts$groupE)
+li_share <- li_group / sum(li_tracts$totalE)
+nyc_city_group <- sum(tracts$groupE)
+nyc_city_share <- nyc_city_group / sum(tracts$totalE)
+```
+
+Long Island has `r fmt_num(li_group)` `r GROUP_NAME` (`r fmt_pct(li_share)` of residents),
+compared with `r fmt_num(nyc_city_group)` (`r fmt_pct(nyc_city_share)`) in the five boroughs.
+
+```{r}
+#| label: li-table
+li_places |>
+  st_drop_geometry() |>
+  filter(totalE >= 2000) |> # skip tiny hamlets where shares swing wildly
+  slice_max(groupE, n = 10) |>
+  select(place, groupE, totalE, share) |>
+  gt() |>
+  fmt_number(c(groupE, totalE), decimals = 0) |>
+  fmt_percent(share, decimals = 1) |>
+  cols_label(place = "Place", groupE = GROUP_NAME, totalE = "Total pop.", share = "Share") |>
+  tab_header(title = paste("Long Island places with the most", GROUP_NAME))
+```
+
+```{r}
+#| label: li-map
+#| fig-width: 11
+#| fig-height: 4.5
+p_li <- ggplot(li_places) +
+  geom_sf(data = li_tracts, fill = "grey95", color = NA) +
+  geom_sf_interactive(
+    aes(
+      fill = share, data_id = GEOID,
+      tooltip = paste0(place, "\n", fmt_num(groupE), " people (", fmt_pct(share), ")")
+    ),
+    color = "white", linewidth = 0.1
+  ) +
+  scale_fill_cn(labels = percent, option = "magma", direction = -1, na.value = "grey90") +
+  labs(title = paste(GROUP_NAME, "share by Long Island village/hamlet (hover for details)"), fill = "Share") +
+  theme_void()
+
+girafe(ggobj = p_li, width_svg = 11, height_svg = 4.5)
+```
+
+Seems the north shore of Nassau County has the strongest CA presence in Long Island. Another funny thing was Stony Brook University, where I got my bachelors from. Despite it being in the middle of nowhere (for CA presence), it was one of the stronger presences and that's solely from the students that attend it. Around 36% of students there are Asian, with considerable amount being Chinese.
+
+## Extra Credit
+
+### EC #02: Chinese ancestry vs. Chinese spoken at home
+
+```{r}
+#| label: ec2-language
+
+# C16001 = language spoken at home (people age 5+). Look up the Chinese line
+# from its label, same approach as the ancestry variable.
+chinese_lang_var <- acs_vars |>
+  filter(
+    str_starts(name, "C16001_"),
+    str_detect(label, "Chinese"),
+    str_ends(label, ":") # the language total, not the English-ability sub-rows
+  ) |>
+  pull(name)
+stopifnot(length(chinese_lang_var) == 1)
+
+tract_lang <- cache_csv(
+  paste0("tracts_lang_chinese_", YEAR, ".csv"),
+  function() {
+    get_acs(
+      geography = "tract", state = "NY", county = NYC_COUNTIES,
+      variables = c(pop5 = "C16001_001", chinese_lang = chinese_lang_var),
+      year = YEAR, survey = SURVEY, output = "wide"
+    ) |>
+      select(GEOID, pop5E, chinese_langE)
+  },
+  col_types = cols(GEOID = col_character()) # keep leading digits intact for joins
+)
+
+nta_lang <- tract_nta |>
+  st_drop_geometry() |>
+  inner_join(tract_lang, by = "GEOID") |>
+  group_by(NTA2020) |>
+  summarize(chinese_lang = sum(chinese_langE), .groups = "drop")
+
+# speak_ratio = Chinese speakers per Chinese-ancestry resident. Only computed
+# where there are 1,000+ Chinese residents so small counts don't create noise.
+nta_ec <- nta_sf |>
+  left_join(nta_lang, by = "NTA2020") |>
+  mutate(
+    speak_ratio = if_else(group >= 1000, chinese_lang / group, NA_real_),
+    tip = paste0(
+      NTAName, "\n",
+      fmt_num(group), " Chinese ancestry\n",
+      if_else(is.na(speak_ratio), "Too few residents to compare",
+        paste(fmt_pct(speak_ratio), "speak Chinese at home")
+      )
+    )
+  )
+
+citywide_ratio <- sum(nta_ec$chinese_lang, na.rm = TRUE) / sum(nta_ec$group, na.rm = TRUE)
+
+nta_ec |>
+  st_drop_geometry() |>
+  filter(!is.na(speak_ratio)) |>
+  arrange(desc(group)) |>
+  slice_head(n = 10) |>
+  select(NTAName, BoroName, group, chinese_lang, speak_ratio) |>
+  gt() |>
+  fmt_number(c(group, chinese_lang), decimals = 0) |>
+  fmt_percent(speak_ratio, decimals = 0) |>
+  cols_label(
+    NTAName = "Neighborhood", BoroName = "Borough", group = "Chinese ancestry",
+    chinese_lang = "Speak Chinese at home", speak_ratio = "Ratio"
+  ) |>
+  tab_header(title = "Top 10 Chinese neighborhoods: ancestry vs. language at home")
+```
+
+Citywide, there are `r fmt_pct(citywide_ratio)` as many Chinese speakers (age 5+) as Chinese-ancestry residents.
+
+So here you see that Sunset Park had the highest ratio of Chinese speakers to Chinese ancestry residents (93%) out of every neighborhood there. The way I interpret this is that neighborhoods with very high ratio's have more recent immigrant families who continue speaking Chinese at home, while places with lower ratios like Forest Hills may reflect families who have lived in the USA for generations. Unfortunately again, the Census groups Cantonese, Toisanese, Mandarin, and other dialects just as Chinese so we can't really see the differences there. 
+
+### EC #01: Interactive graphics
+
+```{r}
+#| label: ec1-interactive-chart
+p_metro <- ggplot(q6, aes(
+  x = share_of_us_group,
+  y = fct_reorder(str_remove(NAME, " Metro Area"), share_of_us_group),
+  fill = GEOID == NYC_CBSA
+)) +
+  geom_col_interactive(
+    aes(
+      tooltip = paste0(NAME, "\n", fmt_num(groupE), " people\n", fmt_pct(share_of_us_group), " of US total"),
+      data_id = GEOID
+    ),
+    show.legend = FALSE
+  ) +
+  scale_fill_manual(values = c("grey75", CN_RED)) +
+  scale_x_continuous(labels = percent) +
+  labs(
+    title = paste("Share of all US", GROUP_NAME, "by metro"),
+    subtitle = "Hover a bar for details", x = NULL, y = NULL
+  ) +
+  theme_minimal(base_size = 13)
+
+girafe(ggobj = p_metro, width_svg = 10, height_svg = 5.5)
+```
+
+```{r}
+#| label: ec1-interactive-map
+p_map <- ggplot(nta_ec) +
+  geom_sf_interactive(aes(fill = share, tooltip = tip, data_id = NTA2020),
+    color = "white", linewidth = 0.1
+  ) +
+  scale_fill_cn(labels = percent, na.value = "grey90") +
+  labs(
+    title = paste(GROUP_NAME, "share by neighborhood"),
+    subtitle = "Hover a neighborhood for details", fill = "Share"
+  ) +
+  theme_void(base_size = 13)
+
+girafe(ggobj = p_map, width_svg = 9, height_svg = 8)
+```
+
+```{r}
+#| label: ec1-linked
+#| fig-width: 12
+#| fig-height: 7
+# Map and bar chart share data_id = NTA2020, so hovering one highlights the other.
+# Scale starts at 60% because nearly every Chinese neighborhood is 75-95%.
+ratio_scale <- scale_fill_gradient(
+  low = CN_GOLD, high = CN_RED, labels = percent,
+  limits = c(0.6, 1), oob = squish, na.value = "grey92",
+  name = "Speak Chinese\nat home"
+)
+
+linked_map <- ggplot(nta_ec) +
+  geom_sf_interactive(aes(fill = speak_ratio, tooltip = tip, data_id = NTA2020),
+    color = "white", linewidth = 0.1
+  ) +
+  ratio_scale +
+  theme_void(base_size = 13)
+
+linked_bar <- nta_ec |>
+  st_drop_geometry() |>
+  slice_max(group, n = 15) |>
+  ggplot(aes(x = group, y = fct_reorder(NTAName, group), fill = speak_ratio)) +
+  geom_col_interactive(aes(tooltip = tip, data_id = NTA2020)) +
+  ratio_scale +
+  scale_x_continuous(labels = comma) +
+  labs(x = "Chinese-ancestry residents", y = NULL) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none") # one legend is enough (on the map)
+
+girafe(
+  ggobj = linked_map + linked_bar +
+    plot_layout(widths = c(1.2, 1)) +
+    plot_annotation(
+      title = "Where Chinese is still spoken at home",
+      subtitle = "Hover a neighborhood on either side to highlight it on the other",
+      theme = theme(plot.title = element_text(size = 16, face = "bold"))
+    ),
+  width_svg = 12, height_svg = 7
+)
+```
+
+## Conclusion
+
+Ultimately, this project shows that Chinese America is  more geographically diverse than any single Chinatown. From the historic streets of Lower Manhattan to Flushing, Brooklyn, Long Island, and communities across the country, Chinese Americans have established neighborhoods with their own very distinct histories. As someone who has lived in several of these communities, it was meaningful to see those personal experiences reflected in the data.
+
+## Sources and References
+
+- U.S. Census Bureau. [2024 American Community Survey, 5-Year Estimates](https://www.census.gov/data/developers/data-sets/acs-5year/2024.html). Population, ancestry, housing, and language data.
+- NYC Open Data. [Primary Land Use Tax Lot Output (PLUTO)](https://data.cityofnewyork.us/City-Government/Primary-Land-Use-Tax-Lot-Output-PLUTO-/64uk-42ks). Building floor area, residential units, and commercial space.
+- NYC Department of City Planning. [2020 Neighborhood Tabulation Areas](https://data.cityofnewyork.us/api/geospatial/9nt8-h7nd?method=export&format=Shapefile). NYC neighborhood boundaries.
+- Queens College Asian American Center. [Chinese in Chinatown and Flushing](https://www.qc.cuny.edu/academics/aac/chinese-in-chinatown-and-flushing/). Chinese immigration history and early Taishan communities.
+- National Park Service. [Chinatown and Little Italy Historic District](https://www.nps.gov/places/new-york-chinatown-and-little-italy-historic-district.htm). History of Manhattan's Chinatown.
+- National Archives. [Chinese Exclusion Act (1882)](https://www.archives.gov/milestone-documents/chinese-exclusion-act). Historical immigration restrictions.
+- Lyndon B. Johnson Presidential Library. [Immigration and Nationality Act](https://www.lbjlibrary.org/news-and-press/media-kits/immigration-and-nationality-act). The 1965 immigration reforms.
+
+::: {.callout-note title="AI Usage Statement" collapse="true"}
+Claude helped me with some of the code aspect for generating tables, graphs and maps. All non-code aspects of this report were from me
+:::
