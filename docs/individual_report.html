@@ -111,13 +111,20 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   }
 }</script>
 <style>
-  h1, h2, h3, .subtitle, #toc-title { color: #1B5E3B; }
-  h2 { border-bottom: 2px solid #7CB342; padding-bottom: .2em; }
-  a, a:visited { color: #1B5E3B; }
-  a:hover { color: #7CB342; }
-  details > summary { color: #1B5E3B; }
-  .callout-note { border-left-color: #7CB342 !important; }
+  h1, h2, h3, .title, .subtitle, #toc-title { color: #003B70; }
+  h2 { border-bottom: 3px solid #E4002B; padding-bottom: .2em; }
+  .quarto-title-block .title { color: #003B70; }
+  .navbar { background-color: #003B70 !important; }
+  .navbar-brand, .navbar .nav-link { color: #FFFFFF !important; }
+  a, a:visited { color: #0072CE; }
+  a:hover { color: #E4002B; }
+  #TOC .nav-link.active { color: #0072CE !important; border-left-color: #E4002B !important; font-weight: 600; }
+  details > summary { color: #003B70; }
+  .callout-note { border-left-color: #0072CE !important; }
+  .callout-note .callout-header { background-color: #E6F1FB !important; }
+  blockquote { border-left: 4px solid #E4002B; color: #003B70; }
   table caption { caption-side: top; text-align: left; }
+  thead { border-bottom: 2px solid #0072CE !important; }
 </style>
 
 
@@ -208,21 +215,21 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p><strong>Yes, mostly.</strong> Across New York City’s 197 residential neighborhoods, protected bike lanes are concentrated where many residents already bike to work, not where cyclists get hurt most often. The neighborhoods in the top third for bike commuting have about five times the protected coverage of the bottom third. Injury risk, on its own, predicts coverage no better than guessing the citywide average. Worse, once you compare neighborhoods with the same level of bike commuting, the <em>more</em> dangerous ones have <em>less</em> protection. Ridership is a real but partial explanation: much of it overlaps with the simple fact that Manhattan has far more lanes than the other boroughs.</p>
+<p><strong>Yes, mostly.</strong> Across New York City’s 197 residential neighborhoods, protected bike lanes show up where people already bike to work, not where cyclists get hurt the most. The neighborhoods in the top third for bike commuting have about five times the protected coverage of the bottom third. Injury risk, on its own, predicts coverage no better than guessing the citywide average. And here’s the kicker: compare neighborhoods with the same amount of bike commuting, and the <em>more</em> dangerous ones have <em>less</em> protection. Ridership isn’t the whole story though, since a lot of it overlaps with the fact that Manhattan simply has way more lanes than everyone else.</p>
 </div>
 </div>
 <section id="where-this-question-fits" class="level2">
 <h2 class="anchored" data-anchor-id="where-this-question-fits">Where this question fits</h2>
-<p>Our group’s overarching question is: <strong>are protected bike lanes built where they are needed most?</strong> We defined “need” as a neighborhood where cyclists are hurt often and protection is scarce. The first two specific questions in our group summary report (Hotspots and Match) found that a neighborhood’s cyclist injury rate tells you almost nothing about how much protected lane it has.</p>
-<p>That leaves an obvious follow-up, which is my specific question:</p>
+<p>Welcome to my individual report for our final project, <em>Citi That Never Sleeps</em>! (Yes, the colors are a nod to Citi Bike, because what’s a bike lane project without the bikes.) Our group’s overarching question is: <strong>are protected bike lanes built where they are needed most?</strong> We call a neighborhood “in need” when cyclists get hurt there often and protection is scarce. My teammates’ Hotspots and Match questions, covered in our group summary report, found that a neighborhood’s cyclist injury rate tells you almost nothing about how much protected lane it has.</p>
+<p>Which raises the obvious follow-up, and that’s my specific question:</p>
 <blockquote class="blockquote">
 <p><strong>If danger isn’t driving where protected lanes go, are they following existing ridership instead?</strong></p>
 </blockquote>
-<p>This matters for two reasons. First, “build where people already ride” is a defensible policy. The NYC Department of Transportation (DOT) has long argued that lanes should connect places with cycling demand, and a lane nobody uses protects nobody. Second, if lanes follow riders and riders follow lanes, the city can end up in a loop where well-served neighborhoods keep getting more and underserved neighborhoods never build the ridership that would justify a lane. A large study of Citi Bike trips found exactly this kind of feedback: new protected lanes <em>caused</em> ridership at nearby stations to rise (<a href="https://arxiv.org/abs/2507.04936">Moran, Salman &amp; Yabe, 2025</a>). So the question is not only “do lanes follow riders?” but also “what does that mean for the neighborhoods that don’t have many riders yet?”</p>
+<p>I think this matters for two reasons. First, “build where people already ride” is honestly a defensible policy. The NYC Department of Transportation (DOT) has long argued that lanes should connect places with cycling demand, and a lane nobody uses protects nobody. Second, if lanes follow riders and riders follow lanes, the city can end up in a loop where well-served neighborhoods keep getting more and underserved neighborhoods never build the ridership that would justify a lane. A large study of Citi Bike trips found exactly this kind of feedback: new protected lanes <em>caused</em> ridership at nearby stations to rise (<a href="https://arxiv.org/abs/2507.04936">Moran, Salman &amp; Yabe, 2025</a>). So the real question isn’t just “do lanes follow riders?” but also “what happens to the neighborhoods that don’t have many riders yet?”</p>
 </section>
 <section id="data-acquisition" class="level2">
 <h2 class="anchored" data-anchor-id="data-acquisition">Data acquisition</h2>
-<p>All data come from public sources and are downloaded by the code below. No API keys are needed. The download helpers are adapted, with credit, from our group’s shared pipeline (<code>01_pull_data.R</code>, written for the team project). Each download is cached as an <code>.rds</code> file in <code>data/final_project/</code>, so the report re-renders quickly after the first run. Delete that folder (or set <code>REFRESH &lt;- TRUE</code>) to download everything fresh.</p>
+<p>Everything here is public and gets downloaded by the code below (no API keys this time, unlike MP03). The download helpers are adapted, with credit, from our group’s shared pipeline (<code>01_pull_data.R</code>). Each download is cached in <code>data/final_project/</code> so re-renders are quick; set <code>REFRESH &lt;- TRUE</code> to pull everything fresh.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -300,7 +307,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a><span class="fu">theme_set</span>(<span class="fu">theme_minimal</span>(<span class="at">base_size =</span> <span class="dv">12</span>) <span class="sc">+</span></span>
 <span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>            <span class="fu">theme</span>(<span class="at">plot.title.position =</span> <span class="st">"plot"</span>, <span class="at">panel.grid.minor =</span> <span class="fu">element_blank</span>()))</span>
-<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>GREEN <span class="ot">&lt;-</span> <span class="st">"#1B5E3B"</span>; RED <span class="ot">&lt;-</span> <span class="st">"#B23A2E"</span>; GREY <span class="ot">&lt;-</span> <span class="st">"grey70"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>BLUE <span class="ot">&lt;-</span> <span class="st">"#0072CE"</span>; NAVY <span class="ot">&lt;-</span> <span class="st">"#003B70"</span>; RED <span class="ot">&lt;-</span> <span class="st">"#E4002B"</span>; GREY <span class="ot">&lt;-</span> <span class="st">"grey70"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 </div>
 <div class="cell">
@@ -475,7 +482,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="building-one-row-per-neighborhood" class="level2">
 <h2 class="anchored" data-anchor-id="building-one-row-per-neighborhood">Building one row per neighborhood</h2>
-<p>Everything is rolled up to New York’s 2020 Neighborhood Tabulation Areas, keeping only the 197 residential ones with at least 5,000 people present during the workday. These are the same steps and the same choices our group used, so my numbers match the summary report. For each neighborhood I compute:</p>
+<p>Everything is rolled up to New York’s 2020 Neighborhood Tabulation Areas, keeping only the 197 residential ones with at least 5,000 people present during the workday. I used the same steps and choices as the rest of the group so all of our numbers line up. For each neighborhood I calculated:</p>
 <ul>
 <li><strong>Bike commute share</strong>: the percent of employed residents whose usual way to work is by bicycle (ACS table B08301). This is my measure of existing ridership.</li>
 <li><strong>Protected coverage</strong>: kilometers of physically protected lane in place at the end of 2021, as a percent of the neighborhood’s street kilometers.</li>
@@ -620,8 +627,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </table>
 </div>
 </div>
-<p>The neighborhood count (197) and cyclist casualty total (14,338) match the summary report, which confirms this report rebuilds the same data the group used. About 6% of cyclist crashes have no location and are dropped, which slightly undercounts danger everywhere.</p>
-<p>The check that matters most for my question is the last row. Bike commuting is rare in most of the city, so the ACS bike share in many neighborhoods rests on a small survey estimate. In 56 neighborhoods, the ACS estimates fewer than 50 bike commuters in total. Those shares are noisy, and noise in a predictor tends to <em>weaken</em> the relationship we measure. If anything, that makes the ridership pattern below look smaller than it really is.</p>
+<p>The neighborhood count (197) and cyclist casualty total (14,338) line up with the summary report, so I know I rebuilt the same data the group used (the crash file updates live, so the total can drift by one or two). About 6% of cyclist crashes have no location and are dropped, which slightly undercounts danger everywhere.</p>
+<p>The check I care about most is the last row. Bike commuting is pretty rare in most of the city, so the ACS bike share in a lot of neighborhoods rests on a small survey estimate. In 56 neighborhoods, the ACS estimates fewer than 50 bike commuters in total. Those shares are noisy, and noise in a predictor tends to <em>weaken</em> whatever relationship we measure. So if anything, the ridership pattern below is probably a bit understated.</p>
 </section>
 </section>
 <section id="a-first-look-at-ridership" class="level2">
@@ -631,7 +638,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <summary>Show code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(d, <span class="fu">aes</span>(bike_commute_pct, <span class="at">fill =</span> borough)) <span class="sc">+</span></span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">binwidth =</span> <span class="fl">0.25</span>, <span class="at">boundary =</span> <span class="dv">0</span>, <span class="at">colour =</span> <span class="st">"white"</span>) <span class="sc">+</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_brewer</span>(<span class="at">palette =</span> <span class="st">"Set2"</span>) <span class="sc">+</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"#003B70"</span>, <span class="st">"#0072CE"</span>, <span class="st">"#E4002B"</span>, <span class="st">"#6FAEE3"</span>, <span class="st">"#9AA5B1"</span>)) <span class="sc">+</span></span>
 <span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">labels =</span> <span class="fu">label_percent</span>(<span class="at">scale =</span> <span class="dv">1</span>)) <span class="sc">+</span></span>
 <span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"Share of employed residents who bike to work"</span>, <span class="at">y =</span> <span class="st">"Neighborhoods"</span>, <span class="at">fill =</span> <span class="cn">NULL</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
@@ -648,7 +655,7 @@ Figure&nbsp;1: Bike commuting is rare almost everywhere, with a long tail of hig
 </div>
 </div>
 </div>
-<p>The typical neighborhood has 0.9% of its workers biking to work. The distribution is lopsided: a handful of neighborhoods, mostly in north Brooklyn and lower and west-side Manhattan, sit far above everyone else (<a href="#tbl-top" class="quarto-xref">Table&nbsp;1</a>).</p>
+<p>The typical neighborhood has 0.9% of its workers biking to work. The distribution is very right skewed (sound familiar from MP01?): a handful of neighborhoods, mostly in north Brooklyn and lower and west-side Manhattan, sit way above everyone else (<a href="#tbl-top" class="quarto-xref">Table&nbsp;1</a>).</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Show code</summary>
@@ -761,7 +768,7 @@ Table&nbsp;1: The ten neighborhoods with the highest bike commute share
 </figure>
 </div>
 </div>
-<p>The maps in <a href="#fig-maps" class="quarto-xref">Figure&nbsp;2</a> put the three measures side by side. The left and middle maps look alike: the high-ridership crescent in Manhattan and northwest Brooklyn is also where protected lanes are. The right map, cyclist danger, looks different. Its darkest areas spread across most of Brooklyn, including central neighborhoods like Crown Heights and East Flatbush that have few lanes. In fact, 36 of the 65 neighborhoods in the most dangerous third are in Brooklyn.</p>
+<p>The maps in <a href="#fig-maps" class="quarto-xref">Figure&nbsp;2</a> put all three measures side by side. The left and middle maps look almost like twins: the high-ridership crescent in Manhattan and northwest Brooklyn is also where protected lanes are. The right map, cyclist danger, tells a different story. Its darkest areas spread across most of Brooklyn, including central neighborhoods like Crown Heights and East Flatbush that have few lanes. In fact, 36 of the 65 neighborhoods in the most dangerous third are in Brooklyn.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Show code</summary>
@@ -775,9 +782,9 @@ Table&nbsp;1: The ten neighborhoods with the highest bike commute share
 <span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">labs</span>(<span class="at">title =</span> title) <span class="sc">+</span> <span class="fu">theme_void</span>(<span class="at">base_size =</span> <span class="dv">11</span>) <span class="sc">+</span></span>
 <span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"bottom"</span>, <span class="at">plot.title =</span> <span class="fu">element_text</span>(<span class="at">hjust =</span> <span class="fl">0.5</span>, <span class="at">face =</span> <span class="st">"bold"</span>))</span>
 <span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>greens <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"#E5F2D9"</span>, <span class="st">"#8CC47A"</span>, <span class="st">"#1B5E3B"</span>); reds <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"#FBE3D6"</span>, <span class="st">"#E9967A"</span>, <span class="st">"#B23A2E"</span>)</span>
-<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>(<span class="fu">tercile_map</span>(<span class="st">"bike_commute_pct"</span>, <span class="st">"Bike commuting"</span>, greens) <span class="sc">|</span></span>
-<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a> <span class="fu">tercile_map</span>(<span class="st">"coverage_pct"</span>, <span class="st">"Protected coverage"</span>, greens) <span class="sc">|</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>blues <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"#DCEBF8"</span>, <span class="st">"#6FAEE3"</span>, <span class="st">"#003B70"</span>); reds <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"#FCE0E3"</span>, <span class="st">"#F08A96"</span>, <span class="st">"#E4002B"</span>)</span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>(<span class="fu">tercile_map</span>(<span class="st">"bike_commute_pct"</span>, <span class="st">"Bike commuting"</span>, blues) <span class="sc">|</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a> <span class="fu">tercile_map</span>(<span class="st">"coverage_pct"</span>, <span class="st">"Protected coverage"</span>, blues) <span class="sc">|</span></span>
 <span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a> <span class="fu">tercile_map</span>(<span class="st">"need"</span>, <span class="st">"Cyclist casualty rate"</span>, reds)) <span class="sc">+</span> <span class="fu">plot_layout</span>(<span class="at">guides =</span> <span class="st">"keep"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output-display">
@@ -796,7 +803,7 @@ Figure&nbsp;2: Bike commuting (left) and protected lane coverage (middle) share 
 </section>
 <section id="lanes-rise-with-riders-not-with-risk" class="level2">
 <h2 class="anchored" data-anchor-id="lanes-rise-with-riders-not-with-risk">Lanes rise with riders, not with risk</h2>
-<p>The cleanest way to see the pattern is to split neighborhoods into thirds twice: once by bike commuting and once by cyclist casualty rate, then compare average protected coverage (<a href="#fig-terciles" class="quarto-xref">Figure&nbsp;3</a>). The error bars are 95% bootstrap intervals: I resampled neighborhoods within each third 2,000 times to see how much the average could move by chance.</p>
+<p>The simplest way to see the pattern is to split neighborhoods into thirds twice: once by bike commuting and once by cyclist casualty rate, then compare average protected coverage (<a href="#fig-terciles" class="quarto-xref">Figure&nbsp;3</a>). Error bars are 95% bootstrap intervals (2,000 resamples within each third).</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Show code</summary>
@@ -817,7 +824,7 @@ Figure&nbsp;2: Bike commuting (left) and protected lane coverage (middle) share 
 <span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_errorbar</span>(<span class="fu">aes</span>(<span class="at">ymin =</span> lo, <span class="at">ymax =</span> hi), <span class="at">width =</span> <span class="fl">0.15</span>) <span class="sc">+</span></span>
 <span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> <span class="fu">sprintf</span>(<span class="st">"%.1f%%"</span>, mean), <span class="at">y =</span> hi <span class="sc">+</span> <span class="fl">0.5</span>), <span class="at">size =</span> <span class="fl">3.6</span>) <span class="sc">+</span></span>
 <span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span>sorted_by) <span class="sc">+</span></span>
-<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(GREEN, RED), <span class="at">guide =</span> <span class="st">"none"</span>) <span class="sc">+</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(BLUE, RED), <span class="at">guide =</span> <span class="st">"none"</span>) <span class="sc">+</span></span>
 <span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_y_continuous</span>(<span class="at">labels =</span> <span class="fu">label_percent</span>(<span class="at">scale =</span> <span class="dv">1</span>), <span class="at">expand =</span> <span class="fu">expansion</span>(<span class="at">mult =</span> <span class="fu">c</span>(<span class="dv">0</span>, .<span class="dv">08</span>))) <span class="sc">+</span></span>
 <span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">"Protected share of street km"</span>)</span>
 <span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a></span>
@@ -837,11 +844,11 @@ Figure&nbsp;3: Average protected share of street kilometers in each third of the
 </div>
 </div>
 </div>
-<p>Sorted by bike commuting, coverage climbs steadily, from 1.6% of streets in the lowest third to 8.2% in the highest, about 5 times as much. Sorted by danger, there is no climb. The most dangerous third has <em>less</em> coverage (4.3%) than the middle third (6.6%). If lanes were placed to protect the riders most at risk, the red bars would rise from left to right. They don’t.</p>
+<p>Sorted by bike commuting, coverage climbs steadily, from 1.6% of streets in the lowest third to 8.2% in the highest, about 5 times as much. Sorted by danger, there is no climb. The most dangerous third has <em>less</em> coverage (4.3%) than the middle third (6.6%). If lanes were placed to protect the riders most at risk, the red bars would climb from left to right. Spoiler: they don’t.</p>
 </section>
 <section id="testing-it-with-a-model" class="level2">
 <h2 class="anchored" data-anchor-id="testing-it-with-a-model">Testing it with a model</h2>
-<p>Bar charts can hide overlap between the two measures, so I fit regression models that consider ridership and danger at the same time. Coverage is a share between 0 and 1, so I use a <strong>quasibinomial regression</strong>, which is logistic regression adapted to a proportion. The results are <strong>odds ratios</strong>: a value of 1 means no relationship, above 1 means more protection, below 1 means less. To make ridership and danger comparable, both are standardized, so each odds ratio describes a one-standard-deviation increase (1.3 points of bike commute share, or 1.14 casualties per 1,000 daytime population).</p>
+<p>Bar charts can hide overlap between the two measures, so next I fit regression models that look at ridership and danger at the same time. Coverage is a share between 0 and 1, so I use a <strong>quasibinomial regression</strong>, which is logistic regression adapted to a proportion. The results are <strong>odds ratios</strong>: a value of 1 means no relationship, above 1 means more protection, below 1 means less. To make ridership and danger comparable, both are standardized, so each odds ratio describes a one-standard-deviation increase (1.3 points of bike commute share, or 1.14 casualties per 1,000 daytime population).</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Show code: coverage models</summary>
@@ -954,13 +961,13 @@ Table&nbsp;2: Odds ratios (95% CI) from quasibinomial models of protected covera
 <ol type="1">
 <li><strong>Danger alone predicts nothing</strong> (model 1). The odds ratio is 1.04, essentially 1. This is the same null result Keon found in the Match question.</li>
 <li><strong>Ridership alone predicts a lot</strong> (model 2). Each standard deviation of bike commuting goes with 1.74 times the odds that a given street is protected.</li>
-<li><strong>Holding ridership fixed, danger points the wrong way</strong> (model 3). This is the most important new result in my report. Compare two neighborhoods with the same share of bike commuters: the one with a higher cyclist casualty rate has <em>lower</em> protected coverage (odds ratio 0.61, 95% CI 0.47 to 0.78). Danger looked irrelevant in model 1 only because two forces cancel out: high-ridership neighborhoods are also considerably more dangerous per person (the correlation between bike commuting and casualty rate is 0.58) <em>and</em> they get lanes, while dangerous neighborhoods without many riders get left out.</li>
-<li><strong>Within boroughs, ridership still matters but less</strong> (models 4 and 5). Once borough is in the model, the ridership odds ratio drops to 1.38, and to 1.27 after adding race and poverty, but it stays clearly above 1. A big part of the raw ridership pattern is simply that Manhattan has many bike commuters <em>and</em> many lanes. Even comparing Brooklyn neighborhoods only with other Brooklyn neighborhoods, though, lanes still lean toward riders. The “wrong way” danger result weakens within boroughs and loses significance once demographics are added, which fits Will’s Equity finding that race explains part of who is left out.</li>
+<li><strong>Holding ridership fixed, danger points the wrong way</strong> (model 3). This is the result that surprised me the most. Compare two neighborhoods with the same share of bike commuters: the one with a higher cyclist casualty rate has <em>lower</em> protected coverage (odds ratio 0.61, 95% CI 0.47 to 0.78). Danger looked irrelevant in model 1 only because two forces cancel out: high-ridership neighborhoods are also considerably more dangerous per person (the correlation between bike commuting and casualty rate is 0.58) <em>and</em> they get lanes, while dangerous neighborhoods without many riders get left out.</li>
+<li><strong>Within boroughs, ridership still matters but less</strong> (models 4 and 5). Once borough is in the model, the ridership odds ratio drops to 1.38, and to 1.27 after adding race and poverty, but it stays clearly above 1. A big part of the raw ridership pattern is simply that Manhattan has many bike commuters <em>and</em> many lanes. Even when you only compare Brooklyn neighborhoods to other Brooklyn neighborhoods, lanes still lean toward riders. The “wrong way” danger result weakens within boroughs and loses significance once demographics are added, which fits Will’s Equity finding that race explains part of who is left out.</li>
 </ol>
 </section>
 <section id="does-ridership-actually-predict-coverage-out-of-sample" class="level2">
 <h2 class="anchored" data-anchor-id="does-ridership-actually-predict-coverage-out-of-sample">Does ridership actually predict coverage, out of sample?</h2>
-<p>A model can look impressive on the data it was fit to and still predict poorly. So I ran a <strong>cross-validation</strong> test: split the neighborhoods into ten groups, fit each model on nine groups, predict coverage for the tenth, and repeat until every neighborhood has been predicted by a model that never saw it. I repeated the whole process 50 times with different random splits. The score is the share of variation in coverage the model explains on unseen neighborhoods (out-of-sample R²). Zero means “no better than guessing the citywide average for everyone,” and negative means worse than that.</p>
+<p>A model can look great on the data it was fit to and still be bad at predicting (basically memorizing the answers instead of learning). So I ran a <strong>cross-validation</strong> test: split the neighborhoods into ten groups, fit each model on nine groups, predict coverage for the tenth, and repeat until every neighborhood has been predicted by a model that never saw it. I repeated this 50 times with different random splits. The score is the share of variation in coverage the model explains on unseen neighborhoods (out-of-sample R²). Zero means “no better than guessing the citywide average for everyone,” and negative means worse than that.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Show code: repeated 10-fold cross-validation</summary>
@@ -993,7 +1000,7 @@ Table&nbsp;2: Odds ratios (95% CI) from quasibinomial models of protected covera
 <span id="cb12-27"><a href="#cb12-27" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_errorbarh</span>(<span class="fu">aes</span>(<span class="at">xmin =</span> lo, <span class="at">xmax =</span> hi), <span class="at">height =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
 <span id="cb12-28"><a href="#cb12-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">size =</span> <span class="dv">3</span>) <span class="sc">+</span></span>
 <span id="cb12-29"><a href="#cb12-29" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> <span class="fu">sprintf</span>(<span class="st">"%.2f"</span>, mean)), <span class="at">vjust =</span> <span class="sc">-</span><span class="fl">0.9</span>, <span class="at">size =</span> <span class="fl">3.4</span>, <span class="at">show.legend =</span> <span class="cn">FALSE</span>) <span class="sc">+</span></span>
-<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_colour_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"With borough"</span> <span class="ot">=</span> <span class="st">"grey45"</span>, <span class="st">"Without borough"</span> <span class="ot">=</span> GREEN), <span class="at">name =</span> <span class="cn">NULL</span>) <span class="sc">+</span></span>
+<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_colour_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"With borough"</span> <span class="ot">=</span> <span class="st">"grey45"</span>, <span class="st">"Without borough"</span> <span class="ot">=</span> BLUE), <span class="at">name =</span> <span class="cn">NULL</span>) <span class="sc">+</span></span>
 <span id="cb12-31"><a href="#cb12-31" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"Out-of-sample R-squared"</span>, <span class="at">y =</span> <span class="cn">NULL</span>) <span class="sc">+</span> <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"bottom"</span>)</span>
 <span id="cb12-32"><a href="#cb12-32" aria-hidden="true" tabindex="-1"></a>cvv <span class="ot">&lt;-</span> <span class="fu">setNames</span>(cv<span class="sc">$</span>mean, <span class="fu">as.character</span>(cv<span class="sc">$</span>model))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
@@ -1010,12 +1017,12 @@ Figure&nbsp;4: Out-of-sample R² for predicting protected coverage. Dots: mean a
 </div>
 </div>
 </div>
-<p>Danger alone scores -0.02: no better than guessing the average. Ridership alone explains about 11% of the variation in unseen neighborhoods, and ridership plus danger together explain about 23%. That jump is the “wrong way” danger effect from model 3 doing real predictive work.</p>
-<p>Borough alone, though, explains about 53%, and adding ridership or danger on top barely changes it. This is an honest limit on my answer. Ridership is a real pattern <em>within</em> boroughs (models 4 and 5), but most of the coverage differences across the city line up with which borough a neighborhood is in, and ridership does not add much predictive power once you know that. Lanes follow riders, but they follow Manhattan even more.</p>
+<p>Danger alone scores -0.02: no better than guessing the average. Ridership alone explains about 11% of the variation in unseen neighborhoods, and ridership plus danger together explain about 23%. That jump is the “wrong way” danger effect from model 3 actually pulling its weight.</p>
+<p>Borough alone, though, explains about 53%, and adding ridership or danger on top barely changes it. I want to be upfront that this is a real limit on my answer. Ridership is a real pattern <em>within</em> boroughs (models 4 and 5), but most of the coverage differences across the city line up with which borough a neighborhood is in, and ridership does not add much predictive power once you know that. Lanes follow riders, but they follow Manhattan even more (no surprise there).</p>
 </section>
 <section id="where-riders-and-danger-meet-without-lanes" class="level2">
 <h2 class="anchored" data-anchor-id="where-riders-and-danger-meet-without-lanes">Where riders and danger meet without lanes</h2>
-<p>If the city did place lanes by ridership, which neighborhoods are still falling short even by that standard? I used model 2 (ridership only) as a benchmark for “the coverage a neighborhood would have if lanes simply followed riders,” predicted each neighborhood’s coverage from it, then looked for places that are <strong>above the median for both bike commuting and cyclist danger</strong> but have <strong>less protection than the model predicts</strong>. These are places where you can’t argue “nobody bikes there” <em>and</em> where cyclists are getting hurt.</p>
+<p>Okay, so say the city really does place lanes by ridership. Which neighborhoods are still falling short, even by that standard? I used model 2 (ridership only) as a benchmark for “the coverage a neighborhood would have if lanes simply followed riders,” predicted each neighborhood’s coverage from it, then looked for places that are <strong>above the median for both bike commuting and cyclist danger</strong> but have <strong>less protection than the model predicts</strong>. These are places where you can’t say “nobody bikes there” <em>and</em> where cyclists are getting hurt.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Show code</summary>
@@ -1151,18 +1158,17 @@ Table&nbsp;3: High-ridership, high-danger neighborhoods with the largest shortfa
 </figure>
 </div>
 </div>
-<p>44 neighborhoods meet all three conditions, 28 of them in Brooklyn. Several, including Bedford-Stuyvesant (West), Bedford-Stuyvesant (East) and Clinton Hill, had no protected lane at all at the end of 2021. Of these, 28 are also among the group’s 49 hot spots from the Hotspots and Gap questions. That overlap matters: these neighborhoods fail the “danger” test <em>and</em> the “ridership” test, so neither justification the city might offer explains why they lack protection.</p>
+<p>44 neighborhoods meet all three conditions, 28 of them in Brooklyn. Several, including Bedford-Stuyvesant (West), Bedford-Stuyvesant (East) and Clinton Hill, had no protected lane at all at the end of 2021. Of these, 28 are also among the group’s 49 hot spots from the Hotspots and Gap questions. That overlap is important. These neighborhoods qualify on danger <em>and</em> on ridership, so neither reason the city might give explains why they’re missing protection.</p>
 </section>
 <section id="the-chicken-and-egg-problem" class="level2">
 <h2 class="anchored" data-anchor-id="the-chicken-and-egg-problem">The chicken-and-egg problem</h2>
-<p>The biggest caution about my result is direction. Bike commuting was measured in 2019 to 2023, and the lane network in 2021, so the “riders” could easily be partly <em>created</em> by the lanes. Moran, Salman and Yabe (2025) found exactly that for Citi Bike in New York: new protected lanes increased nearby ridership. My cross-sectional data cannot separate “the city built lanes where people ride” from “people ride where the city built lanes.” Most likely both are happening.</p>
-<p>That is why the pattern is worrying rather than reassuring. If lanes create riders, then using current ridership to decide where the next lane goes rewards the neighborhoods that already have lanes. A neighborhood like East Flatbush-Rugby, where cyclists get hurt often (3.65 per 1,000, well above the median of 1.40) but only 0.5% of workers bike, may never build the ridership that would put it on the list. The “demand” logic, taken alone, locks in the existing map.</p>
+<p>The biggest catch with my result is which way the arrow points. Bike commuting was measured in 2019 to 2023, and the lane network in 2021, so the “riders” could easily be partly <em>created</em> by the lanes. Moran, Salman and Yabe (2025) found exactly that for Citi Bike in New York: new protected lanes increased nearby ridership. My cross-sectional data cannot separate “the city built lanes where people ride” from “people ride where the city built lanes.” Most likely it’s a bit of both.</p>
+<p>That’s why I find this pattern more worrying than reassuring. If lanes create riders, then using current ridership to decide where the next lane goes rewards the neighborhoods that already have lanes. A neighborhood like East Flatbush-Rugby, where cyclists get hurt often (3.65 per 1,000, well above the median of 1.40) but only 0.5% of workers bike, may never build the ridership that would put it on the list. The “demand” logic, taken alone, locks in the existing map.</p>
 </section>
 <section id="limitations" class="level2">
 <h2 class="anchored" data-anchor-id="limitations">Limitations</h2>
 <ul>
-<li><strong>Ridership is measured badly.</strong> The ACS counts only residents who <em>commute</em> by bike. It misses delivery workers (a large and high-risk group in New York), errands, recreation, and people who ride through a neighborhood without living there. We had planned to use Citi Bike trips and DOT bike counters, but Citi Bike covers only part of the city and only 3 of the 10 DOT Priority Bicycle Districts have ever had a counter.</li>
-<li><strong>Small samples.</strong> In many neighborhoods the bike share rests on a few dozen estimated commuters, which adds noise.</li>
+<li><strong>Ridership is measured pretty roughly.</strong> The ACS counts only residents who <em>commute</em> by bike. It misses delivery workers (a large and high-risk group in New York), errands, recreation, and people who ride through a neighborhood without living there. We had planned to use Citi Bike trips and DOT bike counters, but Citi Bike covers only part of the city and only 3 of the 10 DOT Priority Bicycle Districts have ever had a counter.</li>
 <li><strong>Rates per person, not per rider.</strong> Our danger measure is casualties per daytime person. Neighborhoods with many cyclists will naturally have more cyclist injuries per person, so part of the overlap between ridership and danger is mechanical.</li>
 <li><strong>One snapshot.</strong> Lanes are fixed at 2021. Lanes built since 2022 are not credited.</li>
 <li><strong>Neighbors aren’t independent.</strong> Lanes run along corridors that cross neighborhood lines, and I did not model that, so my confidence intervals are probably too narrow.</li>
@@ -1170,8 +1176,8 @@ Table&nbsp;3: High-ridership, high-danger neighborhoods with the largest shortfa
 </section>
 <section id="answer-to-my-question-and-what-it-means-for-the-groups" class="level2">
 <h2 class="anchored" data-anchor-id="answer-to-my-question-and-what-it-means-for-the-groups">Answer to my question, and what it means for the group’s</h2>
-<p><strong>My specific question:</strong> If danger isn’t driving where protected lanes go, are they following existing ridership instead? <strong>Yes, partly.</strong> Protected coverage rises about five-fold from the lowest to highest third of bike commuting, and ridership predicts coverage in neighborhoods the model has never seen, while danger alone does not. The pattern holds within boroughs, but much of it is the Manhattan effect, and ridership adds little predictive power once borough is known. The most striking result is that at the same level of ridership, more dangerous neighborhoods get <em>less</em> protection.</p>
-<p><strong>For our overarching question</strong>, this result explains <em>how</em> the mismatch between danger and protection happens. Lanes have gone where cycling is already established. That is a reasonable-sounding rule, but because lanes also create riders, it keeps steering new protection toward neighborhoods that already have it. High-danger, low-ridership neighborhoods like those in East Flatbush are left out not because they are safe, but because their residents don’t ride much yet. And even high-ridership, high-danger places like Bedford-Stuyvesant and Clinton Hill fall short of what their ridership alone would predict. Combined with Will’s finding about race and Romay’s list of the most underserved neighborhoods, the group’s answer is that protected lanes are <strong>not</strong> built where they are needed most. They are built where they were built before.</p>
+<p><strong>My specific question:</strong> If danger isn’t driving where protected lanes go, are they following existing ridership instead? <strong>Yes, partly.</strong> Protected coverage rises about five-fold from the lowest to highest third of bike commuting, and ridership predicts coverage in neighborhoods the model has never seen, while danger alone does not. Much of it is the Manhattan effect, though, and the most striking result is that at the same level of ridership, more dangerous neighborhoods get <em>less</em> protection.</p>
+<p><strong>For our overarching question</strong>, my result helps explain <em>how</em> the mismatch between danger and protection happens. Lanes have gone where cycling is already established. That is a reasonable-sounding rule, but because lanes also create riders, it keeps steering new protection toward neighborhoods that already have it. High-danger, low-ridership neighborhoods like those in East Flatbush are left out not because they are safe, but because their residents don’t ride much yet. And even high-ridership, high-danger places like Bedford-Stuyvesant and Clinton Hill fall short of what their ridership alone would predict. Together with Will’s and Romay’s findings, the group’s answer is that protected lanes are <strong>not</strong> built where they are needed most. They’re built where they were built before.</p>
 <p><strong>What I’d do next:</strong> use ACS releases from before and after major lane projects (for example, the 2014 to 2018 survey against 2019 to 2023) to see whether bike commuting grew <em>after</em> lanes arrived, which would separate “lanes follow riders” from “riders follow lanes.”</p>
 </section>
 <section id="references" class="level2">
