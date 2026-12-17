@@ -35,7 +35,7 @@ execute:
 ::: {.callout-note}
 ## The short answer
 
-**Yes, mostly.** Across New York City's 197 residential neighborhoods, protected bike lanes show up where people already bike to work, not where cyclists get hurt the most. The neighborhoods in the top third for bike commuting have about five times the protected coverage of the bottom third. Injury risk, on its own, predicts coverage no better than guessing the citywide average. And here's the kicker: compare neighborhoods with the same amount of bike commuting, and the *more* dangerous ones have *less* protection. Ridership isn't the whole story though, since a lot of it overlaps with the fact that Manhattan simply has way more lanes than everyone else.
+**Yes, mostly.** Across New York City's 197 residential neighborhoods, protected bike lanes show up where people already bike to work, not where cyclists get hurt the most. The neighborhoods in the top third for bike commuting have about five times the protected coverage of the bottom third. And here's the kicker: compare neighborhoods with the same amount of bike commuting, and the *more* dangerous ones have *less* protection. Ridership isn't the whole story though, since a lot of it overlaps with the fact that Manhattan simply has way more lanes than everyone else.
 :::
 
 ## Where this question fits
@@ -46,11 +46,11 @@ Which raises the obvious follow-up, and that's my specific question:
 
 > **If danger isn't driving where protected lanes go, are they following existing ridership instead?**
 
-I think this matters for two reasons. First, "build where people already ride" is honestly a defensible policy. The NYC Department of Transportation (DOT) has long argued that lanes should connect places with cycling demand, and a lane nobody uses protects nobody. Second, if lanes follow riders and riders follow lanes, the city can end up in a loop where well-served neighborhoods keep getting more and underserved neighborhoods never build the ridership that would justify a lane. A large study of Citi Bike trips found exactly this kind of feedback: new protected lanes *caused* ridership at nearby stations to rise ([Moran, Salman & Yabe, 2025](https://arxiv.org/abs/2507.04936)). So the real question isn't just "do lanes follow riders?" but also "what happens to the neighborhoods that don't have many riders yet?"
+I think this matters for two reasons. First, "build where people already ride" is honestly a defensible policy. A lane nobody uses protects nobody. Second, if lanes follow riders and riders follow lanes, the city can end up in a loop where well-served neighborhoods keep getting more and underserved neighborhoods never build the ridership that would justify a lane. A large study of Citi Bike trips found exactly this kind of feedback: new protected lanes *caused* ridership at nearby stations to rise ([Moran, Salman & Yabe, 2025](https://arxiv.org/abs/2507.04936)).
 
 ## Data acquisition
 
-Everything here is public and gets downloaded by the code below (no API keys this time, unlike MP03). The download helpers are adapted, with credit, from our group's shared pipeline (`01_pull_data.R`). Each download is cached in `data/final_project/` so re-renders are quick; set `REFRESH <- TRUE` to pull everything fresh.
+Everything is public and downloaded by code (no API keys this time, unlike MP03). The pipeline lives in a reusable script, `R/demand_data.R`, so the same three functions can rebuild the table for another year or time window. Downloads are cached in `data/final_project/`. The download helpers are adapted, with credit, from our group's shared pipeline.
 
 | Data | Source | What I use it for |
 |---|---|---|
@@ -66,165 +66,62 @@ Everything here is public and gets downloaded by the code below (no API keys thi
 #| label: setup
 #| code-summary: "Show code: packages and settings"
 
-# ---- Settings (match the group pipeline so numbers line up) ----------------
-CRASH_YEARS    <- 2019:2024
-ACS_YEAR       <- 2023
-LODES_YEAR     <- 2022
-DAY_HOURS      <- c(6, 19)              # 6:00 up to 18:59
-LANE_ASOF      <- as.Date("2021-12-31") # lane network frozen mid-window
-MIN_DAYTIME    <- 5000                  # drop tiny neighborhoods
-REFRESH        <- FALSE
-DATA_DIR       <- file.path("data", "final_project")
-NYC_PORTAL     <- "https://data.cityofnewyork.us"
-NYC_COUNTIES   <- c("005", "047", "061", "081", "085")
-NYC_CRS        <- 2263                  # NY State Plane, feet
-
-pkgs <- c("sf", "dplyr", "tidyr", "readr", "ggplot2", "jsonlite", "scales", "patchwork", "knitr")
+pkgs <- c("sf", "dplyr", "tidyr", "readr", "ggplot2", "jsonlite", "scales", "patchwork",
+          "gt", "leaflet", "ggiraph")
 missing_pkgs <- setdiff(pkgs, rownames(installed.packages()))
 if (length(missing_pkgs)) install.packages(missing_pkgs, repos = "https://cloud.r-project.org")
 invisible(lapply(pkgs, library, character.only = TRUE))
 options(timeout = 1800)
-dir.create(DATA_DIR, recursive = TRUE, showWarnings = FALSE)
 set.seed(9750)
+
+# The whole data pipeline lives in a reusable script (shown below), so the
+# same functions can rebuild this table for other years or settings.
+source(file.path("R", "demand_data.R"))
+cfg <- demand_settings()
 
 theme_set(theme_minimal(base_size = 12) +
             theme(plot.title.position = "plot", panel.grid.minor = element_blank()))
 BLUE <- "#0072CE"; NAVY <- "#003B70"; RED <- "#E4002B"; GREY <- "grey70"
+
+# One table style for the whole report (Citi Bike navy header, blue rule).
+gt_citi <- function(data, title = NULL, ...) {
+  gt(data, ...) |>
+    tab_header(title = title) |>
+    tab_options(heading.align = "left", heading.title.font.size = px(15),
+                column_labels.background.color = NAVY, column_labels.font.weight = "bold",
+                table.border.top.color = BLUE, table.border.bottom.color = BLUE,
+                row.striping.include_table_body = TRUE, row.striping.background_color = "#F2F7FC",
+                table.font.size = px(13), data_row.padding = px(4), table.width = pct(100)) |>
+    tab_style(cell_text(color = "white"), cells_column_labels())
+}
 ```
 
 ```{r}
-#| label: helpers
-#| code-summary: "Show code: download helpers (adapted from the group pipeline)"
-
-# Load from cache if present, otherwise download and cache.
-cached <- function(name, download_fn) {
-  path <- file.path(DATA_DIR, paste0(name, ".rds"))
-  if (file.exists(path) && !REFRESH) return(readRDS(path))
-  obj <- download_fn()
-  saveRDS(obj, path)
-  obj
-}
-
-# Check a portal dataset's live name and columns before downloading, so a
-# renamed dataset fails loudly instead of silently returning the wrong thing.
-check_portal <- function(id, expected_name, needed_cols) {
-  meta <- fromJSON(sprintf("%s/api/views/%s.json", NYC_PORTAL, id))
-  if (!identical(meta$name, expected_name))
-    stop(sprintf("Dataset %s is now named '%s', expected '%s'.", id, meta$name, expected_name))
-  absent <- setdiff(needed_cols, meta$columns$fieldName)
-  if (length(absent)) stop("Dataset ", id, " is missing: ", paste(absent, collapse = ", "))
-}
-
-# Page through the Socrata API 50,000 rows at a time. Filtering ($where) and
-# column selection ($select) happen on the server, so only needed rows arrive.
-portal_get <- function(id, select = NULL, where = NULL, order = ":id", fmt = c("csv", "geojson")) {
-  fmt <- match.arg(fmt)
-  page_size <- 50000; offset <- 0; pages <- list()
-  repeat {
-    q <- c(`$select` = select, `$where` = where, `$order` = order,
-           `$limit` = page_size, `$offset` = offset)
-    url <- sprintf("%s/resource/%s.%s?%s", NYC_PORTAL, id, fmt,
-                   paste(names(q), vapply(q, URLencode, "", reserved = TRUE), sep = "=", collapse = "&"))
-    tmp <- tempfile(fileext = paste0(".", fmt))
-    for (attempt in 1:4) {   # the portal sometimes times out; retry with backoff
-      ok <- tryCatch(download.file(url, tmp, quiet = TRUE, mode = "wb"),
-                     error = function(e) 1, warning = function(w) 1)
-      if (ok == 0) break
-      if (attempt == 4) stop("NYC Open Data request kept failing: ", url)
-      Sys.sleep(10 * attempt)
-    }
-    page <- if (fmt == "csv") read_csv(tmp, col_types = cols(.default = "c"), progress = FALSE)
-            else st_read(tmp, quiet = TRUE)
-    pages[[length(pages) + 1]] <- page
-    if (nrow(page) < page_size) break
-    offset <- offset + page_size
-  }
-  bind_rows(pages)
-}
+#| label: pipeline-source
+#| file: R/demand_data.R
+#| eval: false
+#| code-summary: "Show code: R/demand_data.R, the reusable data pipeline"
 ```
 
 ```{r}
 #| label: download
 #| code-summary: "Show code: download every dataset"
 
-nta_raw <- cached("nta_boundaries", function() {
-  check_portal("9nt8-h7nd", "2020 Neighborhood Tabulation Areas (NTAs)",
-               c("nta2020", "ntaname", "ntatype", "boroname"))
-  portal_get("9nt8-h7nd", fmt = "geojson")
-})
+raw <- download_demand_data(cfg)
 
-tract_nta <- cached("tract_nta_equiv", function() {
-  check_portal("hm78-6dwm", "2020 Census Tracts to 2020 NTAs and CDTAs Equivalency",
-               c("geoid", "ntacode"))
-  portal_get("hm78-6dwm", select = "geoid, ntacode")
-})
-
-# Only crashes where at least one cyclist was hurt or killed, one year at a time.
-crashes_raw <- cached("crashes_cyclist", function() {
-  check_portal("h9gi-nx95", "Motor Vehicle Collisions - Crashes",
-               c("crash_date", "crash_time", "latitude", "longitude",
-                 "number_of_cyclist_injured", "number_of_cyclist_killed"))
-  bind_rows(lapply(CRASH_YEARS, function(yr) {
-    portal_get("h9gi-nx95", order = "collision_id",
-      select = "collision_id, crash_date, crash_time, latitude, longitude, number_of_cyclist_injured, number_of_cyclist_killed",
-      where  = sprintf("crash_date between '%d-01-01T00:00:00' and '%d-12-31T23:59:59' and (number_of_cyclist_injured > 0 or number_of_cyclist_killed > 0)", yr, yr))
-  }))
-})
-
-bike_raw <- cached("bike_routes", function() {
-  check_portal("mzxg-pwib", "New York City Bike Routes",
-               c("ft_facilit", "tf_facilit", "ft2facilit", "tf2facilit", "instdate", "ret_date"))
-  portal_get("mzxg-pwib", fmt = "geojson", select = paste(
-    "the_geom, segmentid, status, facilitycl, ft_facilit, tf_facilit,",
-    "ft2facilit, tf2facilit, onoffst, instdate, ret_date"))
-})
-
-streets_raw <- cached("street_centerline", function() {
-  check_portal("inkn-q76z", "Centerline", c("the_geom", "rw_type"))
-  portal_get("inkn-q76z", fmt = "geojson", select = "the_geom, physicalid, rw_type",
-             where = "rw_type = '1'")   # ordinary streets only, no highways or ramps
-})
-
-# ACS bulk files (the Census API now needs a key; these files do not).
-acs_raw <- cached("acs_tracts", function() {
-  cells <- list(b01003 = "B01003_E001",
-                b08301 = c("B08301_E001", "B08301_E018"),   # workers; workers who bike
-                b03002 = c("B03002_E001", "B03002_E004", "B03002_E012"),
-                c17002 = c("C17002_E001", "C17002_E002", "C17002_E003"),
-                b23025 = "B23025_E004")
-  keep_ids <- paste0("1400000US36", NYC_COUNTIES)
-  tabs <- lapply(names(cells), function(tab) {
-    url <- sprintf("https://www2.census.gov/programs-surveys/acs/summary_file/%d/table-based-SF/data/5YRData/acsdt5y%d-%s.dat",
-                   ACS_YEAR, ACS_YEAR, tab)
-    tmp <- tempfile(fileext = ".dat"); download.file(url, tmp, quiet = TRUE, mode = "wb")
-    read_delim(tmp, delim = "|", col_types = cols(.default = "c"), progress = FALSE) |>
-      filter(substr(GEO_ID, 1, 14) %in% keep_ids) |>
-      transmute(geoid = sub("^1400000US", "", GEO_ID), across(all_of(cells[[tab]]), as.numeric))
-  })
-  Reduce(\(a, b) full_join(a, b, by = "geoid"), tabs)
-})
-
-lodes_raw <- cached("lodes_tracts", function() {
-  url <- sprintf("https://lehd.ces.census.gov/data/lodes/LODES8/ny/wac/ny_wac_S000_JT00_%d.csv.gz", LODES_YEAR)
-  tmp <- tempfile(fileext = ".csv.gz"); download.file(url, tmp, quiet = TRUE, mode = "wb")
-  read_csv(tmp, col_types = cols(w_geocode = "c", C000 = "d", .default = "-"), progress = FALSE) |>
-    mutate(geoid = substr(w_geocode, 1, 11)) |>
-    filter(substr(geoid, 3, 5) %in% NYC_COUNTIES) |>
-    group_by(geoid) |> summarise(jobs = sum(C000), .groups = "drop")
-})
-
-pull_counts <- tibble(
-  Dataset = c("NTA boundaries", "Tract-NTA equivalency", "Cyclist crashes (all hours, 2019-2024)",
-              "Bike route segments", "Street segments", "ACS tracts", "LODES tracts"),
-  Rows = c(nrow(nta_raw), nrow(tract_nta), sum(as.numeric(crashes_raw$number_of_cyclist_injured) +
-             as.numeric(crashes_raw$number_of_cyclist_killed) > 0, na.rm = TRUE),
-           nrow(bike_raw), nrow(streets_raw), nrow(acs_raw), nrow(lodes_raw)))
-kable(pull_counts, format.args = list(big.mark = ","), caption = "Rows downloaded from each source")
+tibble(Dataset = c("NTA boundaries", "Tract-NTA equivalency", "Cyclist crashes (all hours, 2019-2024)",
+                   "Bike route segments", "Street segments", "ACS tracts", "LODES tracts"),
+       Rows = c(nrow(raw$nta), nrow(raw$tract_nta),
+                sum(as.numeric(raw$crashes$number_of_cyclist_injured) +
+                    as.numeric(raw$crashes$number_of_cyclist_killed) > 0, na.rm = TRUE),
+                nrow(raw$bike), nrow(raw$streets), nrow(raw$acs), nrow(raw$lodes))) |>
+  gt_citi("Rows downloaded from each source") |>
+  fmt_integer(Rows)
 ```
 
 ## Building one row per neighborhood
 
-Everything is rolled up to New York's 2020 Neighborhood Tabulation Areas, keeping only the 197 residential ones with at least `r format(MIN_DAYTIME, big.mark = ",")` people present during the workday. I used the same steps and choices as the rest of the group so all of our numbers line up. For each neighborhood I calculated:
+Everything is rolled up to New York's 2020 Neighborhood Tabulation Areas, keeping only the 197 residential ones with at least `r format(cfg$min_daytime, big.mark = ",")` people present during the workday. I used the same steps and choices as the rest of the group so all of our numbers line up. For each neighborhood I calculated:
 
 - **Bike commute share**: the percent of employed residents whose usual way to work is by bicycle (ACS table B08301). This is my measure of existing ridership.
 - **Protected coverage**: kilometers of physically protected lane in place at the end of 2021, as a percent of the neighborhood's street kilometers.
@@ -234,86 +131,12 @@ Everything is rolled up to New York's 2020 Neighborhood Tabulation Areas, keepin
 #| label: build
 #| code-summary: "Show code: build the neighborhood table"
 
-nta <- nta_raw |> st_transform(NYC_CRS) |>
-  select(nta2020, ntaname, ntatype, borough = boroname)
-
-# Census: sum counts across tracts first, then compute percentages, so big
-# tracts count for more than small ones.
-census_nta <- tract_nta |>
-  left_join(acs_raw, by = "geoid") |>
-  left_join(lodes_raw, by = "geoid") |>
-  mutate(jobs = coalesce(jobs, 0)) |>
-  group_by(nta2020 = ntacode) |>
-  summarise(across(where(is.numeric), \(x) sum(x, na.rm = TRUE)), .groups = "drop") |>
-  transmute(nta2020,
-            residents        = B01003_E001,
-            workers          = B08301_E001,
-            bike_commuters   = B08301_E018,
-            bike_commute_pct = 100 * B08301_E018 / B08301_E001,
-            pct_black        = 100 * B03002_E004 / B03002_E001,
-            pct_hispanic     = 100 * B03002_E012 / B03002_E001,
-            poverty          = 100 * (C17002_E002 + C17002_E003) / C17002_E001,
-            daytime_pop      = B01003_E001 - B23025_E004 + jobs)
-
-# Crashes: weekday daytime only, placed into neighborhoods by location.
-crashes <- crashes_raw |>
-  mutate(date  = as.Date(substr(crash_date, 1, 10)),
-         hour  = as.integer(sub(":.*", "", crash_time)),
-         lat   = as.numeric(latitude), lon = as.numeric(longitude),
-         cyclist_cas = as.numeric(number_of_cyclist_injured) + as.numeric(number_of_cyclist_killed)) |>
-  filter(cyclist_cas > 0,
-         as.integer(format(date, "%Y")) %in% CRASH_YEARS,
-         as.integer(format(date, "%u")) <= 5,
-         hour >= DAY_HOURS[1], hour < DAY_HOURS[2])
-no_coords <- is.na(crashes$lat) | crashes$lat == 0
-
-crash_counts <- crashes[!no_coords, ] |>
-  st_as_sf(coords = c("lon", "lat"), crs = 4326) |>
-  st_transform(NYC_CRS) |>
-  st_join(nta["nta2020"], join = st_within) |>
-  st_drop_geometry() |>
-  filter(!is.na(nta2020)) |>
-  group_by(nta2020) |> summarise(casualties = sum(cyclist_cas), .groups = "drop")
-
-# Protected lanes in place on LANE_ASOF (any direction marked "Protected").
-bike <- bike_raw |> st_transform(NYC_CRS) |>
-  mutate(instdate = as.Date(substr(instdate, 1, 10)), ret_date = as.Date(substr(ret_date, 1, 10)))
-is_protected <- with(st_drop_geometry(bike),
-  coalesce(ft_facilit == "Protected", FALSE) | coalesce(tf_facilit == "Protected", FALSE) |
-  coalesce(ft2facilit == "Protected", FALSE) | coalesce(tf2facilit == "Protected", FALSE))
-in_place <- with(bike, !is.na(instdate) & instdate <= LANE_ASOF & (is.na(ret_date) | ret_date > LANE_ASOF))
-
-km_by_nta <- function(lines, name) {
-  pieces <- st_intersection(st_sf(geometry = st_geometry(lines)), nta["nta2020"])
-  pieces |> st_drop_geometry() |>
-    mutate(km = as.numeric(st_length(pieces)) * 0.0003048) |>
-    group_by(nta2020) |> summarise("{name}" := sum(km), .groups = "drop")
-}
-lane_km   <- km_by_nta(bike[is_protected & in_place, ], "protected_km")
-street_km <- km_by_nta(st_transform(streets_raw, NYC_CRS), "street_km")
-
-nta_all <- nta |>
-  left_join(census_nta, by = "nta2020") |>
-  left_join(crash_counts, by = "nta2020") |>
-  left_join(lane_km, by = "nta2020") |>
-  left_join(street_km, by = "nta2020") |>
-  mutate(across(c(casualties, protected_km), \(x) coalesce(x, 0)),
-         coverage_pct = pmin(100 * protected_km / street_km, 100),
-         analyzed = ntatype == "0" & !is.na(daytime_pop) & daytime_pop >= MIN_DAYTIME)
-
-d_sf <- nta_all |>
-  filter(analyzed) |>
-  mutate(borough      = factor(borough),
-         need         = 1000 * casualties / daytime_pop,   # casualties per 1,000 daytime pop
-         coverage     = coverage_pct / 100,                # share, for the models
-         z_bike       = as.numeric(scale(bike_commute_pct)),
-         z_need       = as.numeric(scale(need)),
-         z_black      = as.numeric(scale(pct_black)),
-         z_hispanic   = as.numeric(scale(pct_hispanic)),
-         z_poverty    = as.numeric(scale(poverty)))
-d <- st_drop_geometry(d_sf)
-
-stopifnot(!anyNA(d[c("bike_commute_pct", "coverage_pct", "need")]))
+built     <- build_nta_table(raw, cfg)
+nta_all   <- built$nta_all     # all 262 NTAs (for grey background on maps)
+d_sf      <- built$d_sf        # 197 analyzed neighborhoods, with geometry
+d         <- built$d           # same, as a plain data frame
+crashes   <- built$crashes
+no_coords <- built$no_coords
 ```
 
 ### Quality checks
@@ -322,27 +145,32 @@ stopifnot(!anyNA(d[c("bike_commute_pct", "coverage_pct", "need")]))
 #| label: qc
 #| code-summary: "Show code: quality checks"
 
-qc <- tibble(
+pct_unreliable <- mean(d$bike_cv > 0.4)
+tibble(
   Check = c("Weekday daytime cyclist crashes", "Dropped for missing coordinates",
             "Neighborhoods analyzed", "Cyclist casualties in analyzed neighborhoods",
             "Neighborhoods with zero protected lane",
-            "Neighborhoods with fewer than 50 estimated bike commuters"),
+            "Neighborhoods with fewer than 50 estimated bike commuters",
+            "Median margin of error on bike commute share (90%, points)",
+            "Neighborhoods whose bike share has CV above 40% (low reliability)"),
   Value = c(format(nrow(crashes), big.mark = ","),
             sprintf("%s (%.1f%%)", format(sum(no_coords), big.mark = ","), 100 * mean(no_coords)),
             nrow(d), format(sum(d$casualties), big.mark = ","),
-            sum(d$protected_km == 0), sum(d$bike_commuters < 50)))
-kable(qc, caption = "Data checks")
+            sum(d$protected_km == 0), sum(d$bike_commuters < 50),
+            sprintf("+/- %.2f", median(d$bike_moe_pct)),
+            sprintf("%d (%.0f%%)", sum(d$bike_cv > 0.4), 100 * pct_unreliable))) |>
+  gt_citi("Data checks")
 ```
 
-The neighborhood count (`r nrow(d)`) and cyclist casualty total (`r format(sum(d$casualties), big.mark = ",")`) line up with the summary report, so I know I rebuilt the same data the group used (the crash file updates live, so the total can drift by one or two). About `r round(100 * mean(no_coords))`% of cyclist crashes have no location and are dropped, which slightly undercounts danger everywhere.
+The neighborhood count (`r nrow(d)`) and cyclist casualty total (`r format(sum(d$casualties), big.mark = ",")`) line up with the summary report, so I know I rebuilt the same data the group used. About `r round(100 * mean(no_coords))`% of cyclist crashes have no location and are dropped, which slightly undercounts danger everywhere.
 
-The check I care about most is the last row. Bike commuting is pretty rare in most of the city, so the ACS bike share in a lot of neighborhoods rests on a small survey estimate. In `r sum(d$bike_commuters < 50)` neighborhoods, the ACS estimates fewer than 50 bike commuters in total. Those shares are noisy, and noise in a predictor tends to *weaken* whatever relationship we measure. So if anything, the ridership pattern below is probably a bit understated.
+The checks I care about most are the last three rows. The bike share rests on small survey samples: in `r sum(d$bike_commuters < 50)` neighborhoods, the ACS estimates fewer than 50 bike commuters in total. So I also pulled the Census **margins of error** and combined them up to neighborhoods. The typical bike share comes with a ±`r sprintf("%.2f", median(d$bike_moe_pct))`-point margin, and `r sum(d$bike_cv > 0.4)` neighborhoods have a coefficient of variation above 40%, the usual cutoff for an unreliable estimate. Noise in a predictor tends to *weaken* the relationship we measure, so the ridership pattern is, if anything, understated. I test this directly in @tbl-robust.
 
 ## A first look at ridership
 
 ```{r}
 #| label: fig-hist
-#| fig-cap: "Bike commuting is rare almost everywhere, with a long tail of high-ridership neighborhoods. Each bar counts neighborhoods; colors show borough."
+#| fig-cap: "Bike commuting is rare almost everywhere, with a long right tail. Colors show borough."
 #| fig-height: 4
 
 ggplot(d, aes(bike_commute_pct, fill = borough)) +
@@ -356,21 +184,23 @@ The typical neighborhood has `r sprintf("%.1f%%", median(d$bike_commute_pct))` o
 
 ```{r}
 #| label: tbl-top
-#| tbl-cap: "The ten neighborhoods with the highest bike commute share"
+#| tbl-cap: "Top ten neighborhoods by bike commute share"
 
 d |> arrange(desc(bike_commute_pct)) |> slice_head(n = 10) |>
   transmute(Neighborhood = ntaname, Borough = borough,
-            `Bike commute %` = sprintf("%.1f", bike_commute_pct),
-            `Protected %` = sprintf("%.1f", coverage_pct),
-            `Casualties per 1k` = sprintf("%.2f", need)) |>
-  kable(align = "llrrr")
+            `Bike commute %` = round(bike_commute_pct, 1),
+            `Protected %` = round(coverage_pct, 1),
+            `Casualties per 1k` = need) |>
+  gt_citi() |>
+  fmt_number(`Casualties per 1k`, decimals = 2) |>
+  data_color(columns = `Protected %`, palette = c("#FCE0E3", "#DCEBF8", NAVY), domain = c(0, 30))
 ```
 
-The maps in @fig-maps put all three measures side by side. The left and middle maps look almost like twins: the high-ridership crescent in Manhattan and northwest Brooklyn is also where protected lanes are. The right map, cyclist danger, tells a different story. Its darkest areas spread across most of Brooklyn, including central neighborhoods like Crown Heights and East Flatbush that have few lanes. In fact, `r tb <- table(d$borough, ntile(d$need, 3))[, 3]; tb["Brooklyn"]` of the `r sum(tb)` neighborhoods in the most dangerous third are in Brooklyn.
+In @fig-maps, the left and middle maps look almost like twins: the high-ridership crescent in Manhattan and northwest Brooklyn is also where the lanes are. The danger map tells a different story, spreading across most of Brooklyn, including Crown Heights and East Flatbush, which have few lanes. In fact, `r tb <- table(d$borough, ntile(d$need, 3))[, 3]; tb["Brooklyn"]` of the `r sum(tb)` neighborhoods in the most dangerous third are in Brooklyn.
 
 ```{r}
 #| label: fig-maps
-#| fig-cap: "Bike commuting (left) and protected lane coverage (middle) share a geography; cyclist danger (right) does not. Each map shades neighborhoods by thirds of that measure. Grey: parks, airports and other non-residential areas."
+#| fig-cap: "Bike commuting and protected coverage share a geography; cyclist danger does not. Shaded by thirds; grey is non-residential."
 #| fig-height: 5.5
 #| fig-width: 11
 
@@ -390,13 +220,49 @@ blues <- c("#DCEBF8", "#6FAEE3", "#003B70"); reds <- c("#FCE0E3", "#F08A96", "#E
  tercile_map("need", "Cyclist casualty rate", reds)) + plot_layout(guides = "keep")
 ```
 
+**Explore it yourself:** @fig-leaflet lets you flip between the three layers and click any neighborhood for its numbers.
+
+```{r}
+#| label: fig-leaflet
+#| code-summary: "Show code: interactive map"
+#| fig-cap: "Interactive map: switch layers at top right, click a neighborhood for details."
+
+web <- d_sf |>
+  st_transform(4326) |>
+  mutate(across(c(bike_commute_pct, coverage_pct, need),
+                \(x) factor(ntile(x, 3), labels = c("Low third", "Middle third", "High third")),
+                .names = "t_{.col}"),
+         popup = sprintf(paste0("<b>%s</b> (%s)<br>Bike commuters: %.1f%% of workers",
+                                " (+/- %.1f)<br>Protected lane: %.1f%% of streets<br>",
+                                "Cyclist casualties: %.2f per 1,000 daytime pop"),
+                         ntaname, borough, bike_commute_pct, bike_moe_pct, coverage_pct, need))
+lvls <- levels(web$t_bike_commute_pct)   # Low, Middle, High (kept in this order)
+pal_blue <- colorFactor(c("#DCEBF8", "#6FAEE3", NAVY), levels = lvls, ordered = TRUE)
+pal_red  <- colorFactor(c("#FCE0E3", "#F08A96", RED),  levels = lvls, ordered = TRUE)
+add_layer <- function(map, var, pal, group) {
+  addPolygons(map, data = web, fillColor = ~pal(web[[var]]), fillOpacity = 0.8,
+              color = "white", weight = 0.6, popup = ~popup, label = ~ntaname, group = group,
+              highlightOptions = highlightOptions(weight = 2.5, color = RED, bringToFront = TRUE))
+}
+leaflet(options = leafletOptions(minZoom = 9)) |>
+  addProviderTiles(providers$CartoDB.Positron) |>
+  add_layer("t_bike_commute_pct", pal_blue, "Bike commuting") |>
+  add_layer("t_coverage_pct", pal_blue, "Protected coverage") |>
+  add_layer("t_need", pal_red, "Cyclist casualty rate") |>
+  addLayersControl(baseGroups = c("Bike commuting", "Protected coverage", "Cyclist casualty rate"),
+                   options = layersControlOptions(collapsed = FALSE)) |>
+  addLegend("bottomleft", pal = pal_blue, values = web$t_bike_commute_pct,
+            title = "Riders / lanes", opacity = 0.9) |>
+  addLegend("bottomright", pal = pal_red, values = web$t_need, title = "Danger", opacity = 0.9)
+```
+
 ## Lanes rise with riders, not with risk
 
 The simplest way to see the pattern is to split neighborhoods into thirds twice: once by bike commuting and once by cyclist casualty rate, then compare average protected coverage (@fig-terciles). Error bars are 95% bootstrap intervals (2,000 resamples within each third).
 
 ```{r}
 #| label: fig-terciles
-#| fig-cap: "Average protected share of street kilometers in each third of the 197 neighborhoods. Error bars: 95% bootstrap intervals."
+#| fig-cap: "Average protected share of street km by thirds. Error bars: 95% bootstrap intervals."
 #| fig-height: 4.2
 
 boot_ci <- function(x, B = 2000) {
@@ -426,9 +292,32 @@ need_t <- terc |> filter(sorted_by == "Sorted by cyclist casualty rate")
 
 Sorted by bike commuting, coverage climbs steadily, from `r sprintf("%.1f%%", bike_t$mean[1])` of streets in the lowest third to `r sprintf("%.1f%%", bike_t$mean[3])` in the highest, about `r round(bike_t$mean[3] / bike_t$mean[1])` times as much. Sorted by danger, there is no climb. The most dangerous third has *less* coverage (`r sprintf("%.1f%%", need_t$mean[3])`) than the middle third (`r sprintf("%.1f%%", need_t$mean[2])`). If lanes were placed to protect the riders most at risk, the red bars would climb from left to right. Spoiler: they don't.
 
+The thirds hide a lot of detail, so @fig-scatter shows every neighborhood. Hover over a dot to see which one it is.
+
+```{r}
+#| label: fig-scatter
+#| code-summary: "Show code: interactive scatter"
+#| fig-cap: "Each dot is a neighborhood; bigger, redder dots are more dangerous. Hover for details."
+
+p_sc <- ggplot(d, aes(bike_commute_pct, coverage_pct)) +
+  geom_smooth(method = "loess", se = FALSE, colour = GREY, linewidth = 0.8) +
+  geom_point_interactive(aes(size = need, colour = need, data_id = nta2020,
+                             tooltip = sprintf("%s (%s)\nBike commuters: %.1f%%\nProtected: %.1f%%\nCasualties per 1k: %.2f",
+                                               ntaname, borough, bike_commute_pct, coverage_pct, need)),
+                         alpha = 0.75) +
+  scale_colour_gradient(low = "#9EC9EE", high = RED, name = "Casualties\nper 1,000") +
+  scale_size(range = c(1.2, 6), guide = "none") +
+  scale_x_continuous(labels = label_percent(scale = 1)) +
+  scale_y_continuous(labels = label_percent(scale = 1)) +
+  labs(x = "Share of workers who bike to work", y = "Protected share of street km")
+girafe(ggobj = p_sc, width_svg = 8, height_svg = 4.8,
+       options = list(opts_hover(css = "stroke:#003B70;stroke-width:2px;"),
+                      opts_tooltip(css = "background:#003B70;color:white;padding:6px;border-radius:4px;")))
+```
+
 ## Testing it with a model
 
-Bar charts can hide overlap between the two measures, so next I fit regression models that look at ridership and danger at the same time. Coverage is a share between 0 and 1, so I use a **quasibinomial regression**, which is logistic regression adapted to a proportion. The results are **odds ratios**: a value of 1 means no relationship, above 1 means more protection, below 1 means less. To make ridership and danger comparable, both are standardized, so each odds ratio describes a one-standard-deviation increase (`r sprintf("%.1f", sd(d$bike_commute_pct))` points of bike commute share, or `r sprintf("%.2f", sd(d$need))` casualties per 1,000 daytime population).
+Next I fit regression models that look at ridership and danger at the same time. Coverage is a share between 0 and 1, so I use a **quasibinomial regression**, which is logistic regression adapted to a proportion. The results are **odds ratios**: a value of 1 means no relationship, above 1 means more protection, below 1 means less. To make ridership and danger comparable, both are standardized, so each odds ratio describes a one-standard-deviation increase (`r sprintf("%.1f", sd(d$bike_commute_pct))` points of bike commute share, or `r sprintf("%.2f", sd(d$need))` casualties per 1,000 daytime population).
 
 ```{r}
 #| label: models
@@ -456,15 +345,21 @@ get_or <- function(model, term) ors |> filter(model == !!model, term == !!term)
 
 ```{r}
 #| label: tbl-models
-#| tbl-cap: "Odds ratios (95% CI) from quasibinomial models of protected coverage share, 197 neighborhoods. Models 4 and 5 include borough, so they compare neighborhoods within the same borough (borough terms not shown). * p < .05, ** p < .01, *** p < .001."
+#| tbl-cap: "Odds ratios (95% CI), quasibinomial models of protected coverage. Models 4 and 5 compare within borough. * p < .05, ** p < .01, *** p < .001."
 
 ors |> filter(term %in% names(term_labels)) |>
   mutate(term = factor(term_labels[term], levels = term_labels),
          cell = sprintf("%.2f%s (%.2f, %.2f)", or, stars(p), lo, hi)) |>
   select(term, model, cell) |>
-  pivot_wider(names_from = model, values_from = cell, values_fill = "") |>
-  arrange(term) |> rename(` ` = term) |>
-  kable(align = "lccccc")
+  pivot_wider(names_from = model, values_from = cell) |>
+  arrange(term) |> mutate(term = as.character(term)) |>
+  gt_citi(rowname_col = "term") |>
+  cols_align("center", -term) |>
+  sub_missing(missing_text = "") |>
+  tab_spanner("Without borough", c("(1) Danger only", "(2) Ridership only", "(3) Both")) |>
+  tab_spanner("Within borough", c("(4) Both + borough", "(5) + demographics")) |>
+  tab_style(cell_text(weight = "bold", color = BLUE),
+            cells_body(columns = "(3) Both", rows = term == "Cyclist casualty rate (per SD)"))
 ```
 
 Four things stand out in @tbl-models.
@@ -472,16 +367,53 @@ Four things stand out in @tbl-models.
 1. **Danger alone predicts nothing** (model 1). The odds ratio is `r sprintf("%.2f", get_or("(1) Danger only", "z_need")$or)`, essentially 1. This is the same null result Keon found in the Match question.
 2. **Ridership alone predicts a lot** (model 2). Each standard deviation of bike commuting goes with `r sprintf("%.2f", get_or("(2) Ridership only", "z_bike")$or)` times the odds that a given street is protected.
 3. **Holding ridership fixed, danger points the wrong way** (model 3). This is the result that surprised me the most. Compare two neighborhoods with the same share of bike commuters: the one with a higher cyclist casualty rate has *lower* protected coverage (odds ratio `r sprintf("%.2f", get_or("(3) Both", "z_need")$or)`, 95% CI `r sprintf("%.2f to %.2f", get_or("(3) Both", "z_need")$lo, get_or("(3) Both", "z_need")$hi)`). Danger looked irrelevant in model 1 only because two forces cancel out: high-ridership neighborhoods are also considerably more dangerous per person (the correlation between bike commuting and casualty rate is `r sprintf("%.2f", cor(d$bike_commute_pct, d$need))`) *and* they get lanes, while dangerous neighborhoods without many riders get left out.
-4. **Within boroughs, ridership still matters but less** (models 4 and 5). Once borough is in the model, the ridership odds ratio drops to `r sprintf("%.2f", get_or("(4) Both + borough", "z_bike")$or)`, and to `r sprintf("%.2f", get_or("(5) + demographics", "z_bike")$or)` after adding race and poverty, but it stays clearly above 1. A big part of the raw ridership pattern is simply that Manhattan has many bike commuters *and* many lanes. Even when you only compare Brooklyn neighborhoods to other Brooklyn neighborhoods, lanes still lean toward riders. The "wrong way" danger result weakens within boroughs and loses significance once demographics are added, which fits Will's Equity finding that race explains part of who is left out.
+4. **Within boroughs, ridership still matters but less** (models 4 and 5). Once borough is in the model, the ridership odds ratio drops to `r sprintf("%.2f", get_or("(4) Both + borough", "z_bike")$or)`, and to `r sprintf("%.2f", get_or("(5) + demographics", "z_bike")$or)` after adding race and poverty, but it stays clearly above 1. Even when you only compare Brooklyn neighborhoods to other Brooklyn neighborhoods, lanes still lean toward riders. The "wrong way" danger result weakens within boroughs and loses significance once demographics are added, which fits Will's Equity finding that race explains part of who is left out.
+
+```{r}
+#| label: tbl-robust
+#| code-summary: "Show code: robustness to ACS survey error"
+#| tbl-cap: "Model 3 under three ways of handling ACS survey error."
+
+m3 <- coverage ~ z_need + z_bike
+or_of <- function(m) exp(coef(m)[c("z_need", "z_bike")])
+
+# (a) drop neighborhoods whose bike share is unreliable (CV > 40%)
+reliable <- d |> filter(bike_cv <= 0.4) |>
+  mutate(z_bike = as.numeric(scale(bike_commute_pct)), z_need = as.numeric(scale(need)))
+or_reliable <- or_of(glm(m3, family = quasibinomial, data = reliable))
+
+# (b) simulation: redraw bike shares within their margins of error
+se <- d$bike_moe_pct / 1.645
+sims <- t(replicate(1000, {
+  dd <- d |> mutate(bike_sim = pmax(0, rnorm(n(), bike_commute_pct, se)),
+                    z_bike = as.numeric(scale(bike_sim)))
+  or_of(suppressWarnings(glm(m3, family = quasibinomial, data = dd)))
+}))
+
+fmt_ci <- function(x) sprintf("%.2f (%.2f, %.2f)", median(x), quantile(x, .025), quantile(x, .975))
+robust <- tibble(
+  Version = c("All 197 neighborhoods (model 3)",
+              sprintf("Only reliable bike shares (n = %d)", nrow(reliable)),
+              "1,000 redraws within margins of error"),
+  `Casualty rate (per SD)` = c(sprintf("%.2f", get_or("(3) Both", "z_need")$or),
+                               sprintf("%.2f", or_reliable["z_need"]), fmt_ci(sims[, "z_need"])),
+  `Bike commute share (per SD)` = c(sprintf("%.2f", get_or("(3) Both", "z_bike")$or),
+                                    sprintf("%.2f", or_reliable["z_bike"]), fmt_ci(sims[, "z_bike"])))
+gt_citi(robust) |> cols_align("center", -Version)
+need_rng <- range(c(get_or("(3) Both", "z_need")$or, or_reliable["z_need"], quantile(sims[, "z_need"], c(.025, .975))))
+bike_rng <- range(c(get_or("(3) Both", "z_bike")$or, or_reliable["z_bike"], quantile(sims[, "z_bike"], c(.025, .975))))
+```
+
+**Is this just survey noise?** @tbl-robust refits model 3 after dropping the unreliable bike shares, and again 1,000 times with each share redrawn from its margin of error. Across all three versions, the danger odds ratio stays between `r sprintf("%.2f", need_rng[1])` and `r sprintf("%.2f", need_rng[2])` and the ridership odds ratio between `r sprintf("%.2f", bike_rng[1])` and `r sprintf("%.2f", bike_rng[2])`. `r if (need_rng[2] < 1 && bike_rng[1] > 1) "Both results survive: more riders, more lanes; more danger at the same ridership, fewer lanes." else "So the direction of the results depends partly on how survey error is handled, which is a real caveat."`
 
 ## Does ridership actually predict coverage, out of sample?
 
-A model can look great on the data it was fit to and still be bad at predicting (basically memorizing the answers instead of learning). So I ran a **cross-validation** test: split the neighborhoods into ten groups, fit each model on nine groups, predict coverage for the tenth, and repeat until every neighborhood has been predicted by a model that never saw it. I repeated this 50 times with different random splits. The score is the share of variation in coverage the model explains on unseen neighborhoods (out-of-sample R²). Zero means "no better than guessing the citywide average for everyone," and negative means worse than that.
+A model can look great on its own data and still predict badly (basically memorizing the answers). So I ran 10-fold **cross-validation**, repeated 50 times, so every neighborhood is predicted by a model that never saw it. The score is the share of variation in coverage the model explains on unseen neighborhoods (out-of-sample R²). Zero means "no better than guessing the citywide average for everyone," and negative means worse than that.
 
 ```{r}
 #| label: fig-cv
 #| code-summary: "Show code: repeated 10-fold cross-validation"
-#| fig-cap: "Out-of-sample R² for predicting protected coverage. Dots: mean across 50 repetitions of 10-fold cross-validation; bars: middle 90% of repetitions."
+#| fig-cap: "Out-of-sample R-squared: mean of 50 repeats of 10-fold cross-validation, with the middle 90%."
 #| fig-height: 4
 
 cv_r2 <- function(f, reps = 50, k = 10) {
@@ -520,15 +452,44 @@ cvv <- setNames(cv$mean, as.character(cv$model))
 
 Danger alone scores `r sprintf("%.2f", cvv["Danger only"])`: no better than guessing the average. Ridership alone explains about `r sprintf("%.0f%%", 100 * cvv["Ridership only"])` of the variation in unseen neighborhoods, and ridership plus danger together explain about `r sprintf("%.0f%%", 100 * cvv["Danger + ridership"])`. That jump is the "wrong way" danger effect from model 3 actually pulling its weight.
 
-Borough alone, though, explains about `r sprintf("%.0f%%", 100 * cvv["Borough only"])`, and adding ridership or danger on top barely changes it. I want to be upfront that this is a real limit on my answer. Ridership is a real pattern *within* boroughs (models 4 and 5), but most of the coverage differences across the city line up with which borough a neighborhood is in, and ridership does not add much predictive power once you know that. Lanes follow riders, but they follow Manhattan even more (no surprise there).
+Borough alone, though, explains about `r sprintf("%.0f%%", 100 * cvv["Borough only"])`, and adding ridership or danger on top barely changes it. That's a real limit on my answer: ridership matters *within* boroughs (models 4 and 5), but most of the citywide differences line up with borough. Lanes follow riders, but they follow Manhattan even more (no surprise there).
+
+**A tougher test: predict a whole borough.** Random splits let a model learn from next-door neighbors, which flatters it, since lanes run along corridors. So I also held out one whole borough at a time and predicted it from the other four (@tbl-lobo).
+
+```{r}
+#| label: tbl-lobo
+#| code-summary: "Show code: leave-one-borough-out validation"
+#| tbl-cap: "Leave-one-borough-out RMSE in percentage points (lower is better). The baseline guesses the training average."
+
+lobo <- function(f) {
+  bind_rows(lapply(levels(d$borough), function(b) {
+    train <- d[d$borough != b, ]; test <- d[d$borough == b, ]
+    pred <- if (identical(f, "baseline")) rep(mean(train$coverage), nrow(test))
+            else predict(suppressWarnings(glm(f, family = quasibinomial, data = train)), test, type = "response")
+    tibble(Borough = b, rmse = 100 * sqrt(mean((test$coverage - pred)^2)))
+  }))
+}
+lobo_tab <- bind_rows(
+  lobo("baseline")             |> mutate(model = "Baseline (average)"),
+  lobo(coverage ~ z_need)      |> mutate(model = "Danger only"),
+  lobo(coverage ~ z_bike)      |> mutate(model = "Ridership only"),
+  lobo(coverage ~ z_need + z_bike) |> mutate(model = "Danger + ridership")) |>
+  pivot_wider(names_from = model, values_from = rmse)
+lobo_wins <- sum(lobo_tab[["Ridership only"]] < lobo_tab[["Baseline (average)"]])
+
+lobo_tab |> gt_citi() |> fmt_number(-Borough, decimals = 1) |>
+  data_color(columns = -Borough, direction = "row", palette = c("#DCEBF8", "#FCE0E3"))
+```
+
+Ridership beats the baseline in `r lobo_wins` of 5 boroughs. `r if (lobo_wins >= 3) "So the ridership pattern isn't just one borough copying its neighbors; it carries over to a borough the model has never seen." else "So the ridership pattern doesn't carry over well to a borough the model has never seen, which is another sign that borough-level decisions drive a lot of it."` `r if (lobo_wins < 5) paste0("The exception is ", paste(lobo_tab$Borough[lobo_tab[['Ridership only']] >= lobo_tab[['Baseline (average)']]], collapse = ' and '), ", where plenty of people ride but lanes lag behind, which is exactly the gap the next section is about.") else ""`
 
 ## Where riders and danger meet without lanes
 
-Okay, so say the city really does place lanes by ridership. Which neighborhoods are still falling short, even by that standard? I used model 2 (ridership only) as a benchmark for "the coverage a neighborhood would have if lanes simply followed riders," predicted each neighborhood's coverage from it, then looked for places that are **above the median for both bike commuting and cyclist danger** but have **less protection than the model predicts**. These are places where you can't say "nobody bikes there" *and* where cyclists are getting hurt.
+Okay, so say the city really does place lanes by ridership. Which neighborhoods are still falling short, even by that standard? I used model 2 (ridership only) as a benchmark for "the coverage you'd expect if lanes simply followed riders," then looked for places **above the median for both bike commuting and cyclist danger** with **less protection than that benchmark**. These are places where you can't say "nobody bikes there" *and* where cyclists are getting hurt.
 
 ```{r}
 #| label: tbl-unmet
-#| tbl-cap: "High-ridership, high-danger neighborhoods with the largest shortfall from the coverage their ridership predicts (model 2)."
+#| tbl-cap: "High-ridership, high-danger neighborhoods furthest below the coverage their ridership predicts"
 
 d <- d |> mutate(predicted_pct = 100 * fitted(models[["(2) Ridership only"]]),
                  shortfall     = coverage_pct - predicted_pct,
@@ -542,27 +503,29 @@ unmet <- d |>
 
 unmet |> slice_head(n = 10) |>
   transmute(Neighborhood = ntaname, Borough = borough,
-            `Bike commute %` = sprintf("%.1f", bike_commute_pct),
-            `Casualties per 1k` = sprintf("%.2f", need),
-            `Protected %` = sprintf("%.1f", coverage_pct),
-            `Predicted %` = sprintf("%.1f", predicted_pct)) |>
-  kable(align = "llrrrr")
+            `Bike commute %` = bike_commute_pct, `Casualties per 1k` = need,
+            `Protected %` = coverage_pct, `Predicted %` = predicted_pct,
+            `Group hot spot` = ifelse(hot_spot, "Yes", "")) |>
+  gt_citi() |>
+  fmt_number(c(`Bike commute %`, `Protected %`, `Predicted %`), decimals = 1) |>
+  fmt_number(`Casualties per 1k`, decimals = 2) |>
+  tab_style(cell_text(color = RED, weight = "bold"), cells_body(columns = `Protected %`, rows = `Protected %` < 0.05))
 ```
 
-`r nrow(unmet)` neighborhoods meet all three conditions, `r sum(unmet$borough == "Brooklyn")` of them in Brooklyn. Several, including `r z <- head(unmet$ntaname[unmet$coverage_pct == 0], 3); paste0(paste(z[-length(z)], collapse = ", "), " and ", z[length(z)])`, had no protected lane at all at the end of 2021. Of these, `r sum(unmet$hot_spot)` are also among the group's 49 hot spots from the Hotspots and Gap questions. That overlap is important. These neighborhoods qualify on danger *and* on ridership, so neither reason the city might give explains why they're missing protection.
+`r nrow(unmet)` neighborhoods meet all three conditions, `r sum(unmet$borough == "Brooklyn")` of them in Brooklyn. Several, including `r z <- head(unmet$ntaname[unmet$coverage_pct == 0], 3); paste0(paste(z[-length(z)], collapse = ", "), " and ", z[length(z)])`, had no protected lane at all at the end of 2021. Of these, `r sum(unmet$hot_spot)` are also among the group's 49 hot spots from the Hotspots and Gap questions.  They qualify on danger *and* ridership, so neither reason explains the missing protection.
 
 ## The chicken-and-egg problem
 
-The biggest catch with my result is which way the arrow points. Bike commuting was measured in 2019 to 2023, and the lane network in 2021, so the "riders" could easily be partly *created* by the lanes. Moran, Salman and Yabe (2025) found exactly that for Citi Bike in New York: new protected lanes increased nearby ridership. My cross-sectional data cannot separate "the city built lanes where people ride" from "people ride where the city built lanes." Most likely it's a bit of both.
+The biggest catch with my result is which way the arrow points. The "riders" could easily be partly *created* by the lanes. Moran, Salman and Yabe (2025) found exactly that for Citi Bike in New York: new protected lanes increased nearby ridership. My cross-sectional data cannot separate "the city built lanes where people ride" from "people ride where the city built lanes." Most likely it's a bit of both.
 
-That's why I find this pattern more worrying than reassuring. If lanes create riders, then using current ridership to decide where the next lane goes rewards the neighborhoods that already have lanes. A neighborhood like East Flatbush-Rugby, where cyclists get hurt often (`r sprintf("%.2f", d$need[d$ntaname == "East Flatbush-Rugby"])` per 1,000, well above the median of `r sprintf("%.2f", median(d$need))`) but only `r sprintf("%.1f%%", d$bike_commute_pct[d$ntaname == "East Flatbush-Rugby"])` of workers bike, may never build the ridership that would put it on the list. The "demand" logic, taken alone, locks in the existing map.
+That's why I find this pattern more worrying than reassuring. If lanes create riders, then deciding the next lane by current ridership rewards places that already have lanes. A neighborhood like East Flatbush-Rugby, where cyclists get hurt often (`r sprintf("%.2f", d$need[d$ntaname == "East Flatbush-Rugby"])` per 1,000, well above the median of `r sprintf("%.2f", median(d$need))`) but only `r sprintf("%.1f%%", d$bike_commute_pct[d$ntaname == "East Flatbush-Rugby"])` of workers bike, may never build the ridership that would put it on the list. The "demand" logic, taken alone, locks in the existing map.
 
 ## Limitations
 
 - **Ridership is measured pretty roughly.** The ACS counts only residents who *commute* by bike. It misses delivery workers (a large and high-risk group in New York), errands, recreation, and people who ride through a neighborhood without living there. We had planned to use Citi Bike trips and DOT bike counters, but Citi Bike covers only part of the city and only 3 of the 10 DOT Priority Bicycle Districts have ever had a counter.
 - **Rates per person, not per rider.** Our danger measure is casualties per daytime person. Neighborhoods with many cyclists will naturally have more cyclist injuries per person, so part of the overlap between ridership and danger is mechanical.
 - **One snapshot.** Lanes are fixed at 2021. Lanes built since 2022 are not credited.
-- **Neighbors aren't independent.** Lanes run along corridors that cross neighborhood lines, and I did not model that, so my confidence intervals are probably too narrow.
+- **Neighbors aren't independent.** Lanes run along corridors that cross neighborhood lines. The borough hold-out test helps, but my confidence intervals are probably still too narrow.
 
 ## Answer to my question, and what it means for the group's
 
